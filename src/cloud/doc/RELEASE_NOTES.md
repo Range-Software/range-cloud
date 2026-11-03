@@ -5,10 +5,21 @@
 - New configuration settings: `maxConnections` (default 1000) and `maxConnectionsPerHost` (default 20) limit simultaneous connections to the HTTP servers
 - `maxBodySize`, `maxConnections` and `maxConnectionsPerHost` are now applied to both public and private HTTP servers
 - Qt 6.12 is now the minimum required version (CMake 3.25 minimum); CI builds with Qt 6.12.0
+- Processes are killed after running for 10 minutes and answered with a timeout error; at most 32 processes run at the same time and further requests are refused
+- At most 32 AI queries can be in flight at the same time; further queries are refused
+- Service statistics keep only the 10,000 most recent samples per value, so memory use no longer grows with the number of handled requests
+- The `statistics` action no longer blocks the server while a large file is being written; it returns the last snapshot marked `"stale": true` instead
 
 ### Bug Fixes
 
 - `maxBodySize` default was read from an uninitialized value when not set in the configuration file
+- Fixed possible crash when a file owner was changed while users or groups were being modified (user data was read from the file service thread)
+- Fixed possible crash when statistics were requested while an email was being sent
+- A hung process no longer keeps its request and response records in memory forever
+- A process reporting a read or write error is no longer answered with partial output and destroyed while still running
+- A crashed process is reported as failed even when its exit code is 0
+- Fixed possible crash on shutdown: the server now waits for request threads before releasing the HTTP servers, and AI query threads no longer access the AI query service after it has been destroyed
+- An AI query with an empty prompt is refused instead of leaving its worker thread running forever
 
 ### Submodules
 

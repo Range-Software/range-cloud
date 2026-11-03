@@ -12,6 +12,7 @@ void AIQueryManagerSettings::_init(const AIQueryManagerSettings *pAIQueryManager
         this->maxTokens = pAIQueryManagerSettings->maxTokens;
         this->timeout = pAIQueryManagerSettings->timeout;
         this->maxFileContextSize = pAIQueryManagerSettings->maxFileContextSize;
+        this->maxPendingQueries = pAIQueryManagerSettings->maxPendingQueries;
         this->remoteFileStoreSize = pAIQueryManagerSettings->remoteFileStoreSize;
         this->aiQueriesFileName = pAIQueryManagerSettings->aiQueriesFileName;
         this->fileStoreIndexFileName = pAIQueryManagerSettings->fileStoreIndexFileName;
@@ -22,6 +23,7 @@ AIQueryManagerSettings::AIQueryManagerSettings()
     : maxTokens{1024}
     , timeout{60000}
     , maxFileContextSize{256 * 1024}
+    , maxPendingQueries{32}
     , remoteFileStoreSize{100LL * 1024 * 1024 * 1024}
 {
     this->_init();
@@ -108,6 +110,16 @@ qint64 AIQueryManagerSettings::getMaxFileContextSize() const
 void AIQueryManagerSettings::setMaxFileContextSize(qint64 maxFileContextSize)
 {
     this->maxFileContextSize = maxFileContextSize;
+}
+
+qsizetype AIQueryManagerSettings::getMaxPendingQueries() const
+{
+    return this->maxPendingQueries;
+}
+
+void AIQueryManagerSettings::setMaxPendingQueries(qsizetype maxPendingQueries)
+{
+    this->maxPendingQueries = maxPendingQueries;
 }
 
 qint64 AIQueryManagerSettings::getRemoteFileStoreSize() const

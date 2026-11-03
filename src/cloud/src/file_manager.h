@@ -31,6 +31,7 @@ class FileManager : public RJob
         FileManagerStatistics statistics;
 
         //! User manager service.
+        //! Not thread-safe: never dereference from the worker thread (perform()).
         const UserManager *userManager;
 
         //! Flag signaling to stop service.
@@ -51,11 +52,17 @@ class FileManager : public RJob
         QWaitCondition taskCondition;
         //! Protects fileIndex, statistics and totalSize (worker thread vs. statistics readers).
         mutable QMutex dataMutex;
+        //! Last statistics snapshot, returned while the worker holds dataMutex
+        //! for a long operation. Accessed only from the caller's (main) thread.
+        mutable QJsonObject lastStatisticsJson;
 
         //! Total file size in store.
         qint64 totalSize;
 
     public:
+
+        //! How long getStatisticsJson() waits for the worker before returning the last snapshot.
+        static const int statisticsLockTimeoutMs = 100;
 
         //! Constructor.
         explicit FileManager(const FileManagerSettings &fileManagerSettings, const UserManager *userManager);
@@ -104,9 +111,6 @@ class FileManager : public RJob
 
         //! Return const pointer to user manager.
         const UserManager *getUserManager() const;
-
-        //! Return const reference to file index.
-        const FileIndex &getFileIndex() const;
 
     private:
 

@@ -21,6 +21,8 @@ class Process : public QProcess
         RCloudProcessInfo processInfo;
         //! Process result.
         RCloudProcessResult processResult;
+        //! Process has been killed because it exceeded its maximum run time.
+        bool timedOut;
 
     public:
 
@@ -44,6 +46,10 @@ class Process : public QProcess
 
         //! Start process.
         void start();
+
+        //! Kill the process because it exceeded its maximum run time.
+        //! The regular finished signal follows once the process has exited.
+        void killOnTimeout(qint64 timeoutMs);
 
     private slots:
 

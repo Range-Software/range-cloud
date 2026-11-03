@@ -29,6 +29,8 @@ class AIQueryManagerSettings : public ServiceSettings
         qint64 timeout;
         //! Maximum size of a file embedded into query context in bytes.
         qint64 maxFileContextSize;
+        //! Maximum number of queries in flight (waiting for a file or running an agent; 0 = unlimited).
+        qsizetype maxPendingQueries;
         //! Capacity of the remote (Anthropic) file store in bytes.
         qint64 remoteFileStoreSize;
         //! AI queries file name.
@@ -91,6 +93,12 @@ class AIQueryManagerSettings : public ServiceSettings
 
         //! Set maximum size of a file embedded into query context in bytes.
         void setMaxFileContextSize(qint64 maxFileContextSize);
+
+        //! Get maximum number of queries in flight (0 = unlimited).
+        qsizetype getMaxPendingQueries() const;
+
+        //! Set maximum number of queries in flight (0 = unlimited).
+        void setMaxPendingQueries(qsizetype maxPendingQueries);
 
         //! Get capacity of the remote (Anthropic) file store in bytes.
         qint64 getRemoteFileStoreSize() const;

@@ -25,8 +25,17 @@ class ProcessManagerSettings : public ServiceSettings
         QString processesFileName;
         //! Path to Range CA directory.
         QString rangeCaDirectory;
+        //! Maximum process run time in milliseconds (0 = unlimited).
+        qint64 processTimeoutMs;
+        //! Maximum number of concurrently running processes (0 = unlimited).
+        qsizetype maxRunningProcesses;
 
     public:
+
+        //! Default maximum process run time in milliseconds.
+        static const qint64 defaultProcessTimeoutMs;
+        //! Default maximum number of concurrently running processes.
+        static const qsizetype defaultMaxRunningProcesses;
 
         //! Constructor.
         ProcessManagerSettings();
@@ -69,6 +78,18 @@ class ProcessManagerSettings : public ServiceSettings
 
         //! Set new Range CA directory path.
         void setRangeCaDirectory(const QString &rangeCaDirectory);
+
+        //! Get maximum process run time in milliseconds (0 = unlimited).
+        qint64 getProcessTimeoutMs() const;
+
+        //! Set maximum process run time in milliseconds (0 = unlimited).
+        void setProcessTimeoutMs(qint64 processTimeoutMs);
+
+        //! Get maximum number of concurrently running processes (0 = unlimited).
+        qsizetype getMaxRunningProcesses() const;
+
+        //! Set maximum number of concurrently running processes (0 = unlimited).
+        void setMaxRunningProcesses(qsizetype maxRunningProcesses);
 
 };
 

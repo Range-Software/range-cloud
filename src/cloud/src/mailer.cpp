@@ -1,3 +1,4 @@
+#include <QMutexLocker>
 #include <QProcess>
 
 #include <rbl_error.h>
@@ -42,7 +43,10 @@ int Mailer::perform()
 
             if (this->sendMail(email))
             {
-                this->statistics.recordCounter("Sent",1);
+                {
+                    QMutexLocker statisticsLocker(&this->statisticsMutex);
+                    this->statistics.recordCounter("Sent",1);
+                }
                 RLogger::info("[%s] Email to \"%s\" with subject \"%s\" has been successfully sent.\n",
                               this->settings.getName().toUtf8().constData(),
                               email.toAddress.toUtf8().constData(),
@@ -50,7 +54,10 @@ int Mailer::perform()
             }
             else
             {
-                this->statistics.recordCounter("Failed",1);
+                {
+                    QMutexLocker statisticsLocker(&this->statisticsMutex);
+                    this->statistics.recordCounter("Failed",1);
+                }
                 RLogger::warning("[%s] Sending email to \"%s\" with subject \"%s\" has timed out.\n",
                                  this->settings.getName().toUtf8().constData(),
                                  email.toAddress.toUtf8().constData(),
@@ -98,7 +105,11 @@ void Mailer::stop()
 QJsonObject Mailer::getStatisticsJson() const
 {
     RLogger::debug("[%s] Producting statistics\n",this->settings.getName().toUtf8().constData());
-    ServiceStatistics snapshotStatistics(this->statistics);
+    ServiceStatistics snapshotStatistics;
+    {
+        QMutexLocker statisticsLocker(&this->statisticsMutex);
+        snapshotStatistics = this->statistics;
+    }
     return snapshotStatistics.toJson();
 }
 

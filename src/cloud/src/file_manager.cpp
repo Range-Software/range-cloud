@@ -248,20 +248,29 @@ QUuid FileManager::requestRemoveFile(const RUserInfo &executor, FileObject *obje
 QJsonObject FileManager::getStatisticsJson() const
 {
     RLogger::debug("[%s] Producting statistics\n",this->settings.getName().toUtf8().constData());
-    QMutexLocker dataLocker(&this->dataMutex);
+
+    // The worker holds dataMutex for the full duration of disk I/O. Do not
+    // stall the event loop behind a large upload: wait briefly, then fall back
+    // to the last snapshot.
+    if (!this->dataMutex.tryLock(statisticsLockTimeoutMs))
+    {
+        RLogger::debug("[%s] File service is busy, returning last statistics snapshot\n",this->settings.getName().toUtf8().constData());
+        QJsonObject jObject = this->lastStatisticsJson;
+        jObject["stale"] = true;
+        return jObject;
+    }
+
     QJsonObject jObject = this->statistics.toJson();
     jObject["index"] = this->fileIndex.getStatisticsJson();
+    this->dataMutex.unlock();
+
+    this->lastStatisticsJson = jObject;
     return jObject;
 }
 
 const UserManager *FileManager::getUserManager() const
 {
     return this->userManager;
-}
-
-const FileIndex &FileManager::getFileIndex() const
-{
-    return this->fileIndex;
 }
 
 void FileManager::initialize()
@@ -650,23 +659,9 @@ RError::Type FileManager::updateFileAccessOwner(const RUserInfo &executor, const
     accessRights.setOwner(object.getInfo().getAccessRights().getOwner());
     fileInfo.setAccessRights(accessRights);
 
-    if (!this->userManager->containsUser(fileInfo.getAccessRights().getOwner().getUser()))
-    {
-        output = QString("Invalid access owner user \"%1\"").arg(fileInfo.getAccessRights().getOwner().getUser()).toUtf8();
-        RLogger::error("[%s] %s.\n",
-                       this->settings.getName().toUtf8().constData(),
-                       output.constData());
-        R_LOG_TRACE_RETURN(RError::InvalidInput);
-    }
-
-    if (!this->userManager->containsGroup(fileInfo.getAccessRights().getOwner().getGroup()))
-    {
-        output = QString("Invalid access owner group \"%1\"").arg(fileInfo.getAccessRights().getOwner().getGroup()).toUtf8();
-        RLogger::error("[%s] %s.\n",
-                       this->settings.getName().toUtf8().constData(),
-                       output.constData());
-        R_LOG_TRACE_RETURN(RError::InvalidInput);
-    }
+    // Existence of the new owner's user and group is validated by the caller
+    // on the main thread: UserManager is not thread-safe and must not be
+    // accessed from this worker thread.
 
     this->fileIndex.registerObject(fileInfo);
 

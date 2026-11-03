@@ -165,6 +165,34 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         accessRights.setOwner(RAccessOwner::fromJson(QJsonDocument::fromJson(action.getData()).object()));
         fileObject->getInfo().setAccessRights(accessRights);
 
+        // UserManager is not thread-safe, so the new owner's user and group
+        // must be validated here on the main thread, not on the file manager
+        // worker thread.
+        const RAccessOwner &newOwner = accessRights.getOwner();
+        QString ownerError;
+        if (newOwner.isValid())
+        {
+            if (!this->userManager->containsUser(newOwner.getUser()))
+            {
+                ownerError = QString("Invalid access owner user \"%1\"").arg(newOwner.getUser());
+            }
+            else if (!this->userManager->containsGroup(newOwner.getGroup()))
+            {
+                ownerError = QString("Invalid access owner group \"%1\"").arg(newOwner.getGroup());
+            }
+        }
+        if (!ownerError.isEmpty())
+        {
+            delete fileObject;
+            RLogger::error("[ActionHandler] %s.\n",ownerError.toUtf8().constData());
+            RCloudAction resolvedAction(action);
+            resolvedAction.setData(ownerError.toUtf8());
+            resolvedAction.setErrorType(RError::InvalidInput);
+            emit this->resolved(resolvedAction);
+            R_LOG_TRACE_OUT;
+            return;
+        }
+
         QUuid requestId = this->fileManager->requestUpdateFileAccessOwner(executorInfo,fileObject);
         this->fileRequests.insert(requestId,action.getId());
     }

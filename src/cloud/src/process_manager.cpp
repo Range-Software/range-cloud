@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QTimer>
 
 #include <rbl_error.h>
 #include <rbl_logger.h>
@@ -180,6 +181,16 @@ QUuid ProcessManager::submitProcess(const RCloudProcessRequest &processRequest)
                    this->settings.getName().toUtf8().constData(),
                    QJsonDocument(processRequest.toJson()).toJson(QJsonDocument::Compact).constData());
 
+    if (this->settings.getMaxRunningProcesses() > 0 &&
+        this->runningProcesses.size() >= this->settings.getMaxRunningProcesses())
+    {
+        RLogger::warning("[%s] Refusing process \"%s\": maximum number of running processes (%lld) reached.\n",
+                         this->settings.getName().toUtf8().constData(),
+                         processRequest.getName().toUtf8().constData(),
+                         static_cast<long long>(this->settings.getMaxRunningProcesses()));
+        throw RError(RError::Application,R_ERROR_REF,"Too many running processes. Try again later.");
+    }
+
     RCloudProcessInfo processInfo(this->findProcess(processRequest.getName()));
     processInfo.getExecutable().replace("<processes>",this->settings.getProcessesDirectory());
 
@@ -231,6 +242,27 @@ QUuid ProcessManager::submitProcess(const RCloudProcessRequest &processRequest)
     QObject::connect(process.get(),&Process::processStateChanged,this,&ProcessManager::onProcessStateChanged);
 
     this->runningProcesses.insert(process->getId(),process);
+
+    // Kill processes that never finish; otherwise they and every request
+    // record waiting on them would be held forever. The timer is bound to the
+    // process object, so it is dropped when the process is destroyed.
+    const qint64 timeoutMs = this->settings.getProcessTimeoutMs();
+    if (timeoutMs > 0)
+    {
+        Process *pProcess = process.get();
+        QTimer::singleShot(std::chrono::milliseconds(timeoutMs),pProcess,[this,pProcess,timeoutMs]() {
+            if (!this->runningProcesses.contains(pProcess->getId()))
+            {
+                return;
+            }
+            RLogger::warning("[%s] Process id = \"%s\" exceeded maximum run time of %lld ms. Killing it.\n",
+                             this->settings.getName().toUtf8().constData(),
+                             pProcess->getId().toString(QUuid::WithoutBraces).toUtf8().constData(),
+                             static_cast<long long>(timeoutMs));
+            this->statistics.recordCounter(pProcess->getProcessInfo().getName() + "TimedOut",1);
+            pProcess->killOnTimeout(timeoutMs);
+        });
+    }
 
     process->start();
 
@@ -300,6 +332,15 @@ void ProcessManager::onProcessErrorOccurred(QUuid id, QProcess::ProcessError err
                    this->settings.getName().toUtf8().constData(),
                    id.toString(QUuid::WithoutBraces).toUtf8().constData(),
                    Process::processErrorToString(error).toUtf8().constData());
+
+    // Only a failure to start is terminal. For every other error (crash,
+    // read/write error, ...) the child either still runs or has just exited,
+    // and the finished signal follows; completing here would reply with
+    // partial output and destroy a QProcess that may still be running.
+    if (error != QProcess::FailedToStart)
+    {
+        return;
+    }
 
     this->finishedProcesses.insert(id,process);
     this->runningProcesses.remove(id);

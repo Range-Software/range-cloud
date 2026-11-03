@@ -81,7 +81,8 @@ class AIQueryManager : public QObject
         //! Map of file manager request ids to AI query request ids.
         QMap<QUuid, QUuid> fileRequests;
         //! Remote (Anthropic Files API) file store; null for other agent types.
-        std::unique_ptr<RAgentFileStore> agentFileStore;
+        //! Shared so agent worker threads can keep it alive past this manager.
+        std::shared_ptr<RAgentFileStore> agentFileStore;
 
     public:
 

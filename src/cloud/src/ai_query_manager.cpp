@@ -31,7 +31,7 @@ AIQueryManager::AIQueryManager(const AIQueryManagerSettings &settings, FileManag
         fileStoreSettings.setApiKey(this->settings.getApiKey());
         fileStoreSettings.setTimeout(static_cast<int>(this->settings.getTimeout()));
 
-        this->agentFileStore = std::make_unique<RAgentFileStore>(fileStoreSettings);
+        this->agentFileStore = std::make_shared<RAgentFileStore>(fileStoreSettings);
         this->agentFileStore->setMaxStorageSize(this->settings.getRemoteFileStoreSize());
         this->agentFileStore->setIndexFileName(this->settings.getFileStoreIndexFileName());
     }
@@ -195,6 +195,18 @@ QUuid AIQueryManager::submitQuery(const RCloudAIQueryRequest &aiQueryRequest)
         throw RError(RError::Application,R_ERROR_REF,"AI query service is not configured (missing API key).");
     }
 
+    // Every in-flight query holds a request snapshot and, once its agent
+    // starts, a dedicated worker thread; bound both.
+    if (this->settings.getMaxPendingQueries() > 0 &&
+        this->pendingQueries.size() >= this->settings.getMaxPendingQueries())
+    {
+        this->statistics.recordCounter("rejected",1);
+        RLogger::warning("[%s] Refusing AI query: maximum number of pending queries (%lld) reached.\n",
+                         this->settings.getName().toUtf8().constData(),
+                         static_cast<long long>(this->settings.getMaxPendingQueries()));
+        throw RError(RError::Application,R_ERROR_REF,"Too many pending AI queries. Try again later.");
+    }
+
     PendingQuery pending;
     pending.request = aiQueryRequest;
     this->pendingQueries.insert(requestId,pending);
@@ -231,6 +243,15 @@ QUuid AIQueryManager::submitQuery(const RCloudAIQueryRequest &aiQueryRequest)
 
 void AIQueryManager::startAgent(const QUuid &requestId, const QString &prompt, const std::optional<RemoteFileAttachment> &attachment)
 {
+    // RAgent::chat() silently ignores an empty message without emitting any
+    // signal, which would leave the worker thread, the agent and the pending
+    // query alive forever.
+    if (prompt.isEmpty())
+    {
+        this->finishQuery(requestId,QStringLiteral("Invalid AI query. Prompt must not be empty."));
+        return;
+    }
+
     PendingQuery &pending = this->pendingQueries[requestId];
 
     // The agent performs a blocking request, so run it on its own worker thread
@@ -245,8 +266,14 @@ void AIQueryManager::startAgent(const QUuid &requestId, const QString &prompt, c
     // Start the request once the worker thread is running. An attachment is
     // uploaded to the remote file store first (a blocking call, hence on the
     // worker thread) and referenced from the chat message.
-    RAgentFileStore *fileStore = this->agentFileStore.get();
-    QObject::connect(thread,&QThread::started,agent,[this,agent,requestId,prompt,attachment,fileStore]() {
+    //
+    // This lambda runs on the worker thread and may outlive the manager (e.g.
+    // at shutdown), so it must not touch `this`: it keeps its own reference to
+    // the file store and reports failures only through the agent's signals,
+    // whose connections to the manager Qt drops when the manager is destroyed.
+    std::shared_ptr<RAgentFileStore> fileStore = this->agentFileStore;
+    const QString serviceName = this->settings.getName();
+    QObject::connect(thread,&QThread::started,agent,[serviceName,agent,requestId,prompt,attachment,fileStore]() {
         QString remoteFileId;
         QString mimeType;
         if (attachment.has_value())
@@ -263,16 +290,12 @@ void AIQueryManager::startAgent(const QUuid &requestId, const QString &prompt, c
             {
                 QString message = QString("Failed to upload file to the AI provider file store. %1").arg(e.getMessage());
                 RLogger::error("[%s] AI query id = \"%s\": %s\n",
-                               this->settings.getName().toUtf8().constData(),
+                               serviceName.toUtf8().constData(),
                                requestId.toString(QUuid::WithoutBraces).toUtf8().constData(),
                                message.toUtf8().constData());
-                // Finish on the manager thread; tear down this worker locally.
-                QMetaObject::invokeMethod(this,[this,requestId,message]() {
-                    this->statistics.recordCounter("fileUploadFailed",1);
-                    this->finishQuery(requestId,message);
-                },Qt::QueuedConnection);
-                agent->deleteLater();
-                QThread::currentThread()->quit();
+                // Same path as an agent error: finishes the query on the manager
+                // thread, quits this worker thread and deletes the agent.
+                emit agent->errorOccurred(message);
                 return;
             }
         }

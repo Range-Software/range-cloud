@@ -4,6 +4,7 @@ Process::Process(const RCloudProcessInfo processInfo, const RCloudProcessRequest
     : QProcess(parent)
     , id(QUuid::createUuid())
     , processInfo(processInfo)
+    , timedOut(false)
 {
     this->processResult.setProcessRequest(processRequest);
 
@@ -70,6 +71,17 @@ void Process::start()
     this->QProcess::start(this->processInfo.getExecutable(),this->processInfo.getArguments());
 }
 
+void Process::killOnTimeout(qint64 timeoutMs)
+{
+    if (this->state() == QProcess::NotRunning)
+    {
+        return;
+    }
+    this->timedOut = true;
+    this->processResult.getErrorBuffer().append(QString("\nProcess has been killed after exceeding maximum run time of %1 ms.").arg(timeoutMs).toUtf8());
+    this->kill();
+}
+
 void Process::onErrorOccurred(ProcessError error)
 {
     this->processResult.setErrorType(RError::ChildProcess);
@@ -82,7 +94,22 @@ void Process::onErrorOccurred(ProcessError error)
 
 void Process::onFinished(int exitCode, ExitStatus exitStatus)
 {
-    this->processResult.setErrorType(exitCode == 0 ? RError::None : RError::ChildProcess);
+    if (this->timedOut)
+    {
+        this->processResult.setErrorType(RError::Timeout);
+    }
+    else if (exitStatus != QProcess::NormalExit || exitCode != 0)
+    {
+        this->processResult.setErrorType(RError::ChildProcess);
+        if (this->processResult.getErrorBuffer().isEmpty())
+        {
+            this->processResult.getErrorBuffer().append("Child process failed.");
+        }
+    }
+    else
+    {
+        this->processResult.setErrorType(RError::None);
+    }
     emit this->processFinished(this->id,exitCode,exitStatus);
 }
 

@@ -1,5 +1,8 @@
 #include "process_manager_settings.h"
 
+const qint64 ProcessManagerSettings::defaultProcessTimeoutMs = 10 * 60 * 1000;
+const qsizetype ProcessManagerSettings::defaultMaxRunningProcesses = 32;
+
 void ProcessManagerSettings::_init(const ProcessManagerSettings *pProcessManagerSettings)
 {
     this->ServiceSettings::_init(pProcessManagerSettings);
@@ -10,6 +13,13 @@ void ProcessManagerSettings::_init(const ProcessManagerSettings *pProcessManager
         this->processesDirectory = pProcessManagerSettings->processesDirectory;
         this->processesFileName = pProcessManagerSettings->processesFileName;
         this->rangeCaDirectory = pProcessManagerSettings->rangeCaDirectory;
+        this->processTimeoutMs = pProcessManagerSettings->processTimeoutMs;
+        this->maxRunningProcesses = pProcessManagerSettings->maxRunningProcesses;
+    }
+    else
+    {
+        this->processTimeoutMs = ProcessManagerSettings::defaultProcessTimeoutMs;
+        this->maxRunningProcesses = ProcessManagerSettings::defaultMaxRunningProcesses;
     }
 }
 
@@ -79,4 +89,24 @@ const QString &ProcessManagerSettings::getRangeCaDirectory() const
 void ProcessManagerSettings::setRangeCaDirectory(const QString &rangeCaDirectory)
 {
     this->rangeCaDirectory = rangeCaDirectory;
+}
+
+qint64 ProcessManagerSettings::getProcessTimeoutMs() const
+{
+    return this->processTimeoutMs;
+}
+
+void ProcessManagerSettings::setProcessTimeoutMs(qint64 processTimeoutMs)
+{
+    this->processTimeoutMs = processTimeoutMs;
+}
+
+qsizetype ProcessManagerSettings::getMaxRunningProcesses() const
+{
+    return this->maxRunningProcesses;
+}
+
+void ProcessManagerSettings::setMaxRunningProcesses(qsizetype maxRunningProcesses)
+{
+    this->maxRunningProcesses = maxRunningProcesses;
 }

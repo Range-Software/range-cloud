@@ -23,6 +23,13 @@ class ServiceStatistics
         QMap<QString,qsizetype> dataCounter;
         //! Statistics data-set map.
         QMap<QString,RRVector> dataSetMap;
+        //! Next write position per data-set once it is full (ring buffer).
+        QMap<QString,qsizetype> dataSetNext;
+
+    public:
+
+        //! Maximum number of samples kept per data-set; older samples are overwritten.
+        static const qsizetype maxDataSetSize;
 
     public:
 

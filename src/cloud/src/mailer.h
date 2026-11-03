@@ -29,6 +29,8 @@ class Mailer : public RJob
         MailerSettings settings;
         //! Service statistics.
         ServiceStatistics statistics;
+        //! Protects statistics (written by the worker thread, read by the main thread).
+        mutable QMutex statisticsMutex;
 
         //! Flag signaling to stop service.
         bool stopFlag;
