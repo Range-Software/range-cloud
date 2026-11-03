@@ -1,4 +1,6 @@
 #include <QFile>
+#include <QSaveFile>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -81,6 +83,46 @@ UserManager::UserManager(const UserManagerSettings &settings, QObject *parent)
 
     QObject::connect(this,&UserManager::changed,this,&UserManager::onChanged);
     QObject::connect(this,&UserManager::groupRemoved,this,&UserManager::onGroupRemoved);
+
+    // Expired tokens can never be used again; drop them so the token list
+    // (searched on every public request) and the users file do not grow forever.
+    this->purgeExpiredTokens();
+    QTimer *tokenPurgeTimer = new QTimer(this);
+    tokenPurgeTimer->setInterval(UserManager::tokenPurgeIntervalMs);
+    QObject::connect(tokenPurgeTimer,&QTimer::timeout,this,&UserManager::purgeExpiredTokens);
+    tokenPurgeTimer->start();
+}
+
+void UserManager::purgeExpiredTokens()
+{
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QList<RAuthToken> expiredTokens;
+    QMutableListIterator<RAuthToken> i(this->tokens);
+    while (i.hasNext())
+    {
+        const RAuthToken &t = i.next();
+        if (t.getValidityDate() <= now)
+        {
+            expiredTokens.append(t);
+            i.remove();
+        }
+    }
+
+    if (expiredTokens.isEmpty())
+    {
+        return;
+    }
+
+    RLogger::info("[%s] Removed %lld expired authentication token(s).\n",
+                  this->settings.getName().toUtf8().constData(),
+                  static_cast<long long>(expiredTokens.size()));
+
+    // One write for the whole batch.
+    emit this->changed();
+    for (const RAuthToken &t : std::as_const(expiredTokens))
+    {
+        emit this->tokenRemoved(t);
+    }
 }
 
 bool UserManager::containsUser(const QString &name) const
@@ -425,14 +467,27 @@ void UserManager::readFile()
     this->fromJson(QJsonDocument::fromJson(byteArray).object());
 
     inFile.close();
+
+    // Remember the data in its serialized form, so an unchanged state is not
+    // written back (formatting of the file on disk does not matter).
+    this->fileContent = QJsonDocument(this->toJson()).toJson();
 }
 
 void UserManager::writeFile() const
 {
+    const QByteArray content = QJsonDocument(this->toJson()).toJson();
+    if (content == this->fileContent && QFile::exists(this->settings.getFileName()))
+    {
+        RLogger::debug("[%s] Users file \"%s\" is up to date.\n",
+                       this->settings.getName().toUtf8().constData(),this->settings.getFileName().toUtf8().constData());
+        return;
+    }
+
     RLogger::info("[%s] Writing users file \"%s\".\n",
                   this->settings.getName().toUtf8().constData(),this->settings.getFileName().toUtf8().constData());
 
-    QFile outFile(this->settings.getFileName());
+    // Atomic write: a crash mid-write must never leave a truncated users file.
+    QSaveFile outFile(this->settings.getFileName());
 
     if(!outFile.open(QIODevice::WriteOnly))
     {
@@ -442,12 +497,20 @@ void UserManager::writeFile() const
                      outFile.errorString().toUtf8().constData());
     }
 
-    qint64 bytesOut = outFile.write(QJsonDocument(this->toJson()).toJson());
+    qint64 bytesOut = outFile.write(content);
 
-    RLogger::info("[%s] Successfuly wrote \"%ld\" bytes to \"%s\".\n",
-                  this->settings.getName().toUtf8().constData(),bytesOut,outFile.fileName().toUtf8().constData());
+    if (bytesOut != content.size() || !outFile.commit())
+    {
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,
+                     "Failed to write users file \"%s\". %s.",
+                     this->settings.getFileName().toUtf8().constData(),
+                     outFile.errorString().toUtf8().constData());
+    }
 
-    outFile.close();
+    this->fileContent = content;
+
+    RLogger::debug("[%s] Successfuly wrote \"%ld\" bytes to \"%s\".\n",
+                   this->settings.getName().toUtf8().constData(),bytesOut,this->settings.getFileName().toUtf8().constData());
 }
 
 QList<QString> UserManager::getUserNames() const

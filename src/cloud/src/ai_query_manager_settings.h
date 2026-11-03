@@ -31,6 +31,9 @@ class AIQueryManagerSettings : public ServiceSettings
         qint64 maxFileContextSize;
         //! Maximum number of queries in flight (waiting for a file or running an agent; 0 = unlimited).
         qsizetype maxPendingQueries;
+        //! Maximum number of queries sent to the AI service at the same time
+        //! (= number of persistent agent worker threads).
+        qsizetype maxRunningQueries;
         //! Capacity of the remote (Anthropic) file store in bytes.
         qint64 remoteFileStoreSize;
         //! AI queries file name.
@@ -99,6 +102,12 @@ class AIQueryManagerSettings : public ServiceSettings
 
         //! Set maximum number of queries in flight (0 = unlimited).
         void setMaxPendingQueries(qsizetype maxPendingQueries);
+
+        //! Get maximum number of queries sent to the AI service at the same time.
+        qsizetype getMaxRunningQueries() const;
+
+        //! Set maximum number of queries sent to the AI service at the same time (minimum 1).
+        void setMaxRunningQueries(qsizetype maxRunningQueries);
 
         //! Get capacity of the remote (Anthropic) file store in bytes.
         qint64 getRemoteFileStoreSize() const;

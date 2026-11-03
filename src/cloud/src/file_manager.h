@@ -8,6 +8,8 @@
 #include <QSharedPointer>
 #include <QUuid>
 #include <QMutex>
+#include <QReadWriteLock>
+#include <QThreadPool>
 #include <QWaitCondition>
 
 #include <rbl_job.h>
@@ -50,11 +52,16 @@ class FileManager : public RJob
         QMutex serviceMutex;
         //! Signaled when a task is enqueued or stop is requested.
         QWaitCondition taskCondition;
-        //! Protects fileIndex, statistics and totalSize (worker thread vs. statistics readers).
-        mutable QMutex dataMutex;
-        //! Last statistics snapshot, returned while the worker holds dataMutex
+        //! Protects fileIndex and totalSize: read tasks share it, write tasks
+        //! (and anything modifying the index) hold it exclusively.
+        mutable QReadWriteLock dataLock;
+        //! Protects statistics (recorded by concurrent read tasks too).
+        mutable QMutex statisticsMutex;
+        //! Last statistics snapshot, returned while a write task holds dataLock
         //! for a long operation. Accessed only from the caller's (main) thread.
         mutable QJsonObject lastStatisticsJson;
+        //! Threads running read tasks concurrently.
+        QThreadPool readThreadPool;
 
         //! Total file size in store.
         qint64 totalSize;
@@ -116,6 +123,17 @@ class FileManager : public RJob
 
         //! Initialize the store.
         void initialize();
+
+        //! Whether the action only reads the store (may run concurrently with other reads).
+        static bool isReadOnlyAction(FileManagerTask::Action action);
+
+        //! Execute the task and store its result in the task's object. The
+        //! caller holds dataLock (shared for read-only actions, exclusive
+        //! otherwise). Returns true if the index has been modified.
+        bool executeTask(FileManagerTask &task);
+
+        //! Record a statistics value (thread-safe).
+        void recordStatisticsValue(const QString &key, double value);
 
         //! Enqueue task.
         QUuid enqueueTask(const FileManagerTask &task);

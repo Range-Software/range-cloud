@@ -87,6 +87,21 @@ AIQueryManager::AIQueryManager(const AIQueryManagerSettings &settings, FileManag
     }
 }
 
+AIQueryManager::~AIQueryManager()
+{
+    for (AgentWorker *worker : std::as_const(this->agentWorkers))
+    {
+        // A request in progress is blocking and cannot be interrupted; let the
+        // thread finish it, then delete the agent (in its thread) and the thread.
+        QObject::disconnect(worker->agent,nullptr,this,nullptr);
+        QObject::connect(worker->thread,&QThread::finished,worker->agent,&QObject::deleteLater);
+        QObject::connect(worker->thread,&QThread::finished,worker->thread,&QObject::deleteLater);
+        worker->thread->quit();
+        delete worker;
+    }
+    this->agentWorkers.clear();
+}
+
 const QList<AIQueryInfo> &AIQueryManager::getAIQueries() const
 {
     return this->aiQueries;
@@ -244,36 +259,96 @@ QUuid AIQueryManager::submitQuery(const RCloudAIQueryRequest &aiQueryRequest)
 void AIQueryManager::startAgent(const QUuid &requestId, const QString &prompt, const std::optional<RemoteFileAttachment> &attachment)
 {
     // RAgent::chat() silently ignores an empty message without emitting any
-    // signal, which would leave the worker thread, the agent and the pending
-    // query alive forever.
+    // signal, which would leave the agent worker busy and the pending query
+    // alive forever.
     if (prompt.isEmpty())
     {
         this->finishQuery(requestId,QStringLiteral("Invalid AI query. Prompt must not be empty."));
         return;
     }
 
-    PendingQuery &pending = this->pendingQueries[requestId];
+    QueuedQuery query;
+    query.requestId = requestId;
+    query.prompt = prompt;
+    query.attachment = attachment;
 
-    // The agent performs a blocking request, so run it on its own worker thread
-    // to keep the server event loop responsive.
-    QThread *thread = new QThread;
-    RAgent *agent = new RAgent(this->buildAgentSettings(pending.request));
-    agent->moveToThread(thread);
+    if (AgentWorker *worker = this->acquireIdleWorker())
+    {
+        this->dispatchQuery(worker,query);
+    }
+    else
+    {
+        RLogger::debug("[%s] AI query id = \"%s\" queued (all %lld agents busy).\n",
+                       this->settings.getName().toUtf8().constData(),
+                       requestId.toString(QUuid::WithoutBraces).toUtf8().constData(),
+                       static_cast<long long>(this->agentWorkers.size()));
+        this->queuedQueries.enqueue(query);
+    }
+}
 
-    pending.agent = agent;
-    pending.thread = thread;
+AIQueryManager::AgentWorker *AIQueryManager::acquireIdleWorker()
+{
+    for (AgentWorker *worker : std::as_const(this->agentWorkers))
+    {
+        if (worker->requestId.isNull())
+        {
+            return worker;
+        }
+    }
 
-    // Start the request once the worker thread is running. An attachment is
-    // uploaded to the remote file store first (a blocking call, hence on the
-    // worker thread) and referenced from the chat message.
-    //
-    // This lambda runs on the worker thread and may outlive the manager (e.g.
-    // at shutdown), so it must not touch `this`: it keeps its own reference to
-    // the file store and reports failures only through the agent's signals,
-    // whose connections to the manager Qt drops when the manager is destroyed.
+    if (this->agentWorkers.size() >= this->settings.getMaxRunningQueries())
+    {
+        return nullptr;
+    }
+
+    // The agent performs blocking requests, so it runs on its own thread to
+    // keep the server event loop responsive. The thread and the agent (with
+    // its HTTP client and open connection) live as long as the manager.
+    AgentWorker *worker = new AgentWorker;
+    worker->thread = new QThread;
+    worker->thread->setObjectName(QString("%1Agent%2").arg(this->settings.getName()).arg(this->agentWorkers.size()));
+    worker->agent = new RAgent(this->buildAgentSettings(RCloudAIQueryRequest()));
+    worker->agent->moveToThread(worker->thread);
+
+    // Deliver results back on the manager thread.
+    QObject::connect(worker->agent,&RAgent::responseReceived,this,[this,worker](const QString &response) {
+        this->onAgentFinished(worker,response,false);
+    });
+    QObject::connect(worker->agent,&RAgent::errorOccurred,this,[this,worker](const QString &error) {
+        this->onAgentFinished(worker,error,true);
+    });
+
+    worker->thread->start();
+    this->agentWorkers.append(worker);
+
+    RLogger::info("[%s] Started AI agent worker %lld.\n",
+                  this->settings.getName().toUtf8().constData(),
+                  static_cast<long long>(this->agentWorkers.size()));
+
+    return worker;
+}
+
+void AIQueryManager::dispatchQuery(AgentWorker *worker, const QueuedQuery &query)
+{
+    worker->requestId = query.requestId;
+    worker->hasAttachment = query.attachment.has_value();
+
+    const RAgentSettings agentSettings = this->buildAgentSettings(this->pendingQueries.value(query.requestId).request);
+
+    // Runs on the agent thread. It must not touch `this` (it may outlive the
+    // manager at shutdown): it keeps its own reference to the file store and
+    // reports failures only through the agent's signals, whose connections
+    // to the manager Qt drops when the manager is destroyed. An attachment is
+    // uploaded to the remote file store first (a blocking call) and
+    // referenced from the chat message.
+    RAgent *agent = worker->agent;
     std::shared_ptr<RAgentFileStore> fileStore = this->agentFileStore;
     const QString serviceName = this->settings.getName();
-    QObject::connect(thread,&QThread::started,agent,[serviceName,agent,requestId,prompt,attachment,fileStore]() {
+    const QUuid requestId = query.requestId;
+    const QString prompt = query.prompt;
+    const std::optional<RemoteFileAttachment> attachment = query.attachment;
+
+    QMetaObject::invokeMethod(agent,[serviceName,agent,agentSettings,requestId,prompt,attachment,fileStore]() {
         QString remoteFileId;
         QString mimeType;
         if (attachment.has_value())
@@ -293,31 +368,44 @@ void AIQueryManager::startAgent(const QUuid &requestId, const QString &prompt, c
                                serviceName.toUtf8().constData(),
                                requestId.toString(QUuid::WithoutBraces).toUtf8().constData(),
                                message.toUtf8().constData());
-                // Same path as an agent error: finishes the query on the manager
-                // thread, quits this worker thread and deletes the agent.
                 emit agent->errorOccurred(message);
                 return;
             }
         }
+
+        // Per-query model and system prompt; the API endpoint, key and
+        // timeouts are the same for every query, so the HTTP client (and its
+        // open connection) is kept. A new session drops any history.
+        agent->getSettings() = agentSettings;
+        agent->startNewSession();
         agent->chat(prompt,remoteFileId,mimeType);
-    });
+    },Qt::QueuedConnection);
+}
 
-    // Deliver the result back on the manager thread.
-    QObject::connect(agent,&RAgent::responseReceived,this,[this,requestId](const QString &response) {
-        this->finishQuery(requestId,response);
-    });
-    QObject::connect(agent,&RAgent::errorOccurred,this,[this,requestId](const QString &error) {
-        this->finishQuery(requestId,error);
-    });
+void AIQueryManager::onAgentFinished(AgentWorker *worker, const QString &responseText, bool isError)
+{
+    const QUuid requestId = worker->requestId;
+    const bool hadAttachment = worker->hasAttachment;
+    worker->requestId = QUuid();
+    worker->hasAttachment = false;
 
-    // Tear down the agent and worker thread once the request settles.
-    QObject::connect(agent,&RAgent::responseReceived,thread,&QThread::quit);
-    QObject::connect(agent,&RAgent::errorOccurred,thread,&QThread::quit);
-    QObject::connect(agent,&RAgent::responseReceived,agent,&QObject::deleteLater);
-    QObject::connect(agent,&RAgent::errorOccurred,agent,&QObject::deleteLater);
-    QObject::connect(thread,&QThread::finished,thread,&QObject::deleteLater);
+    if (isError && hadAttachment && this->agentFileStore)
+    {
+        // The uploaded file may have been removed from the remote store;
+        // verify the store again for the next query instead of trusting the
+        // cached listing.
+        this->agentFileStore->invalidateRemoteFileListing();
+    }
 
-    thread->start();
+    if (!requestId.isNull())
+    {
+        this->finishQuery(requestId,responseText);
+    }
+
+    if (!this->queuedQueries.isEmpty())
+    {
+        this->dispatchQuery(worker,this->queuedQueries.dequeue());
+    }
 }
 
 void AIQueryManager::onFileRequestCompleted(const QUuid &requestId, QSharedPointer<const FileObject> object)
@@ -602,6 +690,8 @@ QJsonObject AIQueryManager::getStatisticsJson() const
     ServiceStatistics snapshotStatistics(this->statistics);
     snapshotStatistics.recordCounter("pending",this->pendingQueries.size());
     snapshotStatistics.recordCounter("retained",this->completedResults.size());
+    snapshotStatistics.recordCounter("queued",this->queuedQueries.size());
+    snapshotStatistics.recordCounter("agents",this->agentWorkers.size());
     return snapshotStatistics.toJson();
 }
 

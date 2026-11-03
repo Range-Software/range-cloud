@@ -7,6 +7,7 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QQueue>
 #include <QThread>
 #include <QUuid>
 
@@ -31,12 +32,23 @@ class AIQueryManager : public QObject
 
     protected:
 
-        //! In-flight query: the agent and the worker thread it runs on.
+        //! In-flight query (waiting for its file, queued for an agent, or running).
         struct PendingQuery
         {
-            RAgent *agent = nullptr;
-            QThread *thread = nullptr;
             RCloudAIQueryRequest request;
+        };
+
+        //! Persistent agent on its own thread. Re-used across queries so the
+        //! HTTP connection to the AI service stays open; every query starts a
+        //! new session, so no conversation state is carried over.
+        struct AgentWorker
+        {
+            QThread *thread = nullptr;
+            RAgent *agent = nullptr;
+            //! Query being processed (null when idle).
+            QUuid requestId;
+            //! Whether the query references a file in the remote file store.
+            bool hasAttachment = false;
         };
 
         //! Completed query result awaiting pickup by its submitter.
@@ -57,6 +69,14 @@ class AIQueryManager : public QObject
             QByteArray content;
             //! Detected content mime type.
             QString mimeType;
+        };
+
+        //! Query ready to run, waiting for an idle agent worker.
+        struct QueuedQuery
+        {
+            QUuid requestId;
+            QString prompt;
+            std::optional<RemoteFileAttachment> attachment;
         };
 
         //! How long a completed result is retained before it is discarded unfetched.
@@ -83,11 +103,19 @@ class AIQueryManager : public QObject
         //! Remote (Anthropic Files API) file store; null for other agent types.
         //! Shared so agent worker threads can keep it alive past this manager.
         std::shared_ptr<RAgentFileStore> agentFileStore;
+        //! Persistent agent workers (created on demand, up to maxRunningQueries).
+        QList<AgentWorker*> agentWorkers;
+        //! Queries waiting for an idle agent worker.
+        QQueue<QueuedQuery> queuedQueries;
 
     public:
 
         //! Constructor.
         explicit AIQueryManager(const AIQueryManagerSettings &settings, FileManager *fileManager, QObject *parent = nullptr);
+
+        //! Destructor. Stops the agent worker threads (a request in progress
+        //! completes on its own; its result is discarded).
+        ~AIQueryManager() override;
 
         //! Return const reference to list of AI query application profiles.
         const QList<AIQueryInfo> &getAIQueries() const;
@@ -123,6 +151,15 @@ class AIQueryManager : public QObject
         //! attachment is given it is first uploaded to the remote file store
         //! (on the worker thread) and referenced from the message.
         void startAgent(const QUuid &requestId, const QString &prompt, const std::optional<RemoteFileAttachment> &attachment = std::nullopt);
+
+        //! Return an idle agent worker, creating one if below maxRunningQueries (null if none).
+        AgentWorker *acquireIdleWorker();
+
+        //! Run a query on an idle agent worker.
+        void dispatchQuery(AgentWorker *worker, const QueuedQuery &query);
+
+        //! Agent worker has finished its query (response or error).
+        void onAgentFinished(AgentWorker *worker, const QString &responseText, bool isError);
 
         //! Build the full agent prompt for a query with an attached file:
         //! preamble, fenced file block (metadata and content), then the query.

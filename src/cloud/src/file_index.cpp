@@ -1,4 +1,5 @@
 #include <QFile>
+#include <QSaveFile>
 #include <QTextStream>
 
 #include <rbl_error.h>
@@ -12,6 +13,8 @@ void FileIndex::_init(const FileIndex *pFileIndex)
     if (pFileIndex)
     {
         this->index = pFileIndex->index;
+        this->totals = pFileIndex->totals;
+        this->userTotals = pFileIndex->userTotals;
     }
 }
 
@@ -57,7 +60,7 @@ void FileIndex::readFromFile(const QString &fileName)
     while(!in.atEnd())
     {
         RFileInfo info = RFileInfo::fromString(in.readLine());
-        this->index.insert(info.getId(),info);
+        this->registerObject(info);
     }
 
     indexFile.close();
@@ -65,7 +68,9 @@ void FileIndex::readFromFile(const QString &fileName)
 
 void FileIndex::writeToFile(const QString &fileName) const
 {
-    QFile indexFile(fileName);
+    // Atomic write: a crash mid-write must never leave a truncated index,
+    // which would make the stored files unreachable.
+    QSaveFile indexFile(fileName);
     if(!indexFile.open(QIODevice::WriteOnly | QIODevice::Text))
     {
         throw RError(RError::Type::OpenFile,R_ERROR_REF,
@@ -73,24 +78,84 @@ void FileIndex::writeToFile(const QString &fileName) const
                      indexFile.fileName().toUtf8().constData(),
                      indexFile.errorString().toUtf8().constData());
     }
-    QTextStream out(&indexFile);
 
-    for (auto iter = this->index.cbegin(); iter != this->index.cend(); ++iter)
     {
-        out << this->index.value(iter.key()).toString() << "\n";
+        QTextStream out(&indexFile);
+        for (auto iter = this->index.cbegin(); iter != this->index.cend(); ++iter)
+        {
+            out << iter.value().toString() << "\n";
+        }
+        out.flush();
+        if (out.status() != QTextStream::Ok)
+        {
+            indexFile.cancelWriting();
+        }
     }
 
-    indexFile.close();
+    if (!indexFile.commit())
+    {
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,
+                     "Failed to write index file \"%s\". %s.",
+                     fileName.toUtf8().constData(),
+                     indexFile.errorString().toUtf8().constData());
+    }
 }
 
 void FileIndex::registerObject(const RFileInfo &fileInfo)
 {
-    this->index.insert(fileInfo.getId(),fileInfo);
+    auto iter = this->index.find(fileInfo.getId());
+    if (iter != this->index.end())
+    {
+        // Replacing an entry: size or owner may have changed.
+        this->removeFromTotals(iter.value());
+        iter.value() = fileInfo;
+    }
+    else
+    {
+        this->index.insert(fileInfo.getId(),fileInfo);
+    }
+    this->addToTotals(fileInfo);
 }
 
 RFileInfo FileIndex::unregisterObject(const QUuid &id)
 {
-    return this->index.take(id);
+    auto iter = this->index.find(id);
+    if (iter == this->index.end())
+    {
+        return RFileInfo();
+    }
+    RFileInfo fileInfo = iter.value();
+    this->removeFromTotals(fileInfo);
+    this->index.erase(iter);
+    return fileInfo;
+}
+
+void FileIndex::addToTotals(const RFileInfo &fileInfo)
+{
+    this->totals.size += fileInfo.getSize();
+    this->totals.count++;
+
+    StoreTotals &userTotal = this->userTotals[fileInfo.getAccessRights().getOwner().getUser()];
+    userTotal.size += fileInfo.getSize();
+    userTotal.count++;
+}
+
+void FileIndex::removeFromTotals(const RFileInfo &fileInfo)
+{
+    this->totals.size -= fileInfo.getSize();
+    this->totals.count--;
+
+    const QString &user = fileInfo.getAccessRights().getOwner().getUser();
+    auto iter = this->userTotals.find(user);
+    if (iter != this->userTotals.end())
+    {
+        iter->size -= fileInfo.getSize();
+        iter->count--;
+        if (iter->count <= 0)
+        {
+            this->userTotals.erase(iter);
+        }
+    }
 }
 
 bool FileIndex::objectExists(QUuid objectId) const
@@ -110,32 +175,20 @@ qsizetype FileIndex::getSize() const
 
 qint64 FileIndex::findStoreSize(const QString &user) const
 {
-    qint64 totalSize = 0;
-
-    for (auto it = this->index.cbegin(); it != this->index.cend(); ++it)
+    if (user.isEmpty())
     {
-        if (user.isEmpty() || user == it.value().getAccessRights().getOwner().getUser())
-        {
-            totalSize += it.value().getSize();
-        }
+        return this->totals.size;
     }
-
-    return totalSize;
+    return this->userTotals.value(user).size;
 }
 
 qint64 FileIndex::findStoreCount(const QString &user) const
 {
-    qint64 totalCount = 0;
-
-    for (auto it = this->index.cbegin(); it != this->index.cend(); ++it)
+    if (user.isEmpty())
     {
-        if (user.isEmpty() || user == it.value().getAccessRights().getOwner().getUser())
-        {
-            totalCount++;
-        }
+        return this->totals.count;
     }
-
-    return totalCount;
+    return this->userTotals.value(user).count;
 }
 
 QJsonObject FileIndex::getStatisticsJson() const

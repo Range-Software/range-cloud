@@ -52,6 +52,9 @@ class UserManager : public QObject
         QList<RAuthToken> tokens;
         //! User authentication token validator.
         AuthTokenValidator *authTokenValidator;
+        //! Content of the users file as last read or written; writeFile() is
+        //! skipped when the serialized data has not changed.
+        mutable QByteArray fileContent;
 
     public:
 
@@ -158,7 +161,15 @@ class UserManager : public QObject
         //! Create Json from user manager object.
         QJsonObject toJson() const;
 
+    public:
+
+        //! How often expired authentication tokens are removed.
+        static const int tokenPurgeIntervalMs = 60 * 60 * 1000;
+
     protected slots:
+
+        //! Remove expired authentication tokens (users file is written only if any was removed).
+        void purgeExpiredTokens();
 
         //! On changed signal.
         void onChanged();

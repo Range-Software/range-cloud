@@ -8,12 +8,14 @@ void FileManagerSettings::_init(const FileManagerSettings *pFileManagerSettings)
         this->fileStore = pFileManagerSettings->fileStore;
         this->maxStoreSize = pFileManagerSettings->maxStoreSize;
         this->maxFileSize = pFileManagerSettings->maxFileSize;
+        this->maxReadThreads = pFileManagerSettings->maxReadThreads;
     }
 }
 
 FileManagerSettings::FileManagerSettings()
     : maxStoreSize(-1)
     , maxFileSize(-1)
+    , maxReadThreads(4)
 {
     this->_init();
     this->name = "FileService";
@@ -59,4 +61,14 @@ qint64 FileManagerSettings::getMaxFileSize() const
 void FileManagerSettings::setMaxFileSize(qint64 maxFileSize)
 {
     this->maxFileSize = maxFileSize;
+}
+
+int FileManagerSettings::getMaxReadThreads() const
+{
+    return this->maxReadThreads;
+}
+
+void FileManagerSettings::setMaxReadThreads(int maxReadThreads)
+{
+    this->maxReadThreads = qMax(1,maxReadThreads);
 }

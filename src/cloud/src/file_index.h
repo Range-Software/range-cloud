@@ -1,6 +1,7 @@
 #ifndef FILE_INDEX_H
 #define FILE_INDEX_H
 
+#include <QHash>
 #include <QMap>
 #include <QUuid>
 
@@ -18,6 +19,24 @@ class FileIndex
 
         //! File info.
         QMap<QUuid,RFileInfo> index;
+
+        //! Aggregated size and number of files.
+        struct StoreTotals
+        {
+            qint64 size = 0;
+            qint64 count = 0;
+        };
+        //! Totals over all files.
+        StoreTotals totals;
+        //! Totals per owner user, kept in sync with index so quota checks
+        //! do not have to scan the whole index.
+        QHash<QString,StoreTotals> userTotals;
+
+        //! Add file to the totals.
+        void addToTotals(const RFileInfo &fileInfo);
+
+        //! Remove file from the totals.
+        void removeFromTotals(const RFileInfo &fileInfo);
 
     public:
 
@@ -46,7 +65,7 @@ class FileIndex
 
             for (auto iter = this->index.cbegin(); iter != this->index.cend(); ++iter)
             {
-                const RFileInfo &fileInfo = this->index[iter.key()];
+                const RFileInfo &fileInfo = iter.value();
                 if (accessHandler(fileInfo))
                 {
                     fileList.append(fileInfo);
@@ -71,10 +90,10 @@ class FileIndex
         //! Return size of the index (number of entries).
         qsizetype getSize() const;
 
-        //! Find store size (total file size).
+        //! Find store size (total file size), optionally for files owned by given user.
         qint64 findStoreSize(const QString &user = QString()) const;
 
-        //! Find store count (total file count).
+        //! Find store count (total file count), optionally for files owned by given user.
         qint64 findStoreCount(const QString &user = QString()) const;
 
         //! Get statistics output in Json form.

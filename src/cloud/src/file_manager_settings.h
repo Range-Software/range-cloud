@@ -21,6 +21,8 @@ class FileManagerSettings : public ServiceSettings
         qint64 maxStoreSize;
         //! Max file size.
         qint64 maxFileSize;
+        //! Number of threads serving read requests (list, info, download) concurrently.
+        int maxReadThreads;
 
     public:
 
@@ -53,6 +55,12 @@ class FileManagerSettings : public ServiceSettings
 
         //! Set maximum file size.
         void setMaxFileSize(qint64 maxFileSize);
+
+        //! Return number of threads serving read requests concurrently.
+        int getMaxReadThreads() const;
+
+        //! Set number of threads serving read requests concurrently (minimum 1).
+        void setMaxReadThreads(int maxReadThreads);
 
 };
 

@@ -686,15 +686,6 @@ void Application::shutdown()
         QThread::msleep(10);
     }
 
-    // HTTP request threads (QtConcurrent, global pool) use the HTTP server
-    // objects, which are destroyed together with the application. The servers
-    // have released all waiting requests in stop(), so this drains quickly.
-    RLogger::info("[Application] Waiting for request threads to finish.\n");
-    if (!QThreadPool::globalInstance()->waitForDone(10000))
-    {
-        RLogger::warning("[Application] Some request threads are still running.\n");
-    }
-
     this->userManager->writeFile();
     this->actionManager->writeFile();
     this->processManager->writeFile();

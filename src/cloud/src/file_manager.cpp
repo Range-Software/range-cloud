@@ -21,6 +21,8 @@ FileManager::FileManager(const FileManagerSettings &fileManagerSettings,
     this->setBlocking(false);
     this->setParallel(true);
 
+    this->readThreadPool.setMaxThreadCount(this->settings.getMaxReadThreads());
+
     this->initialize();
     R_LOG_TRACE_OUT;
 }
@@ -50,100 +52,42 @@ int FileManager::perform()
             // thread) is never blocked behind disk I/O.
             this->syncMutex.unlock();
 
+            if (FileManager::isReadOnlyAction(task.getAction()))
             {
-                bool writeIndex = false;
-                RError::Type resultErrorType = RError::None;
-                QByteArray result;
-
-                QMutexLocker dataLocker(&this->dataMutex);
-
-                if (task.getAction() == FileManagerTask::Action::ListFiles)
-                {
-                    resultErrorType = this->listFiles(task.getExecutor(),result);
-                    writeIndex = false;
-                }
-                else if (task.getAction() == FileManagerTask::Action::FileInfo)
-                {
-                    resultErrorType = this->fileInfo(task.getExecutor(),task.getObject()->getInfo().getId(),result);
-                    writeIndex = false;
-                }
-                else if (task.getAction() == FileManagerTask::Action::StoreFile)
-                {
-                    resultErrorType = this->storeFile(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::ReplaceFile)
-                {
-                    resultErrorType = this->replaceFile(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::UpdateFile)
-                {
-                    resultErrorType = this->updateFile(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::UpdateFileAccessOwner)
-                {
-                    resultErrorType = this->updateFileAccessOwner(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::UpdateFileAccessMode)
-                {
-                    resultErrorType = this->updateFileAccessMode(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::UpdateFileVersion)
-                {
-                    resultErrorType = this->updateFileVersion(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::UpdateFileTags)
-                {
-                    resultErrorType = this->updateFileTags(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = true;
-                }
-                else if (task.getAction() == FileManagerTask::Action::RetrieveFile)
-                {
-                    resultErrorType = this->retrieveFile(task.getExecutor(),*task.getObject(),result);
-                    writeIndex = false;
-                }
-                else if (task.getAction() == FileManagerTask::Action::RemoveFile)
-                {
-                    resultErrorType = this->removeFile(task.getExecutor(),task.getObject()->getInfo().getId(),result);
-                    writeIndex = true;
-                }
-                else
-                {
-                    RLogger::error("[%s] Unknown task \"%d\"\n",
-                                   this->settings.getName().toUtf8().constData(),
-                                   task.getAction());
-                    resultErrorType = RError::Unknown;
-                }
-
-                task.getObject()->getContent().clear();
-                task.getObject()->getContent().push_back(result);
-                task.getObject()->setErrorType(resultErrorType);
-
-                if (writeIndex)
-                {
-                    try
+                // Reads run concurrently with each other (never with a
+                // write) on the read pool, so a large download or a listing
+                // does not queue behind other reads.
+                this->readThreadPool.start([this,task]() mutable {
                     {
-                        RLogger::info("[%s] Writing index file \"%s\".\n",
-                                      this->settings.getName().toUtf8().constData(),
-                                      this->indexFileName.toUtf8().constData());
-                        this->fileIndex.writeToFile(this->indexFileName);
+                        QReadLocker dataLocker(&this->dataLock);
+                        this->executeTask(task);
                     }
-                    catch (const RError &error)
+                    emit this->requestCompleted(task.getId(),task.getObjectShared());
+                });
+            }
+            else
+            {
+                // Writes run here, one at a time and in submission order.
+                {
+                    QWriteLocker dataLocker(&this->dataLock);
+                    if (this->executeTask(task))
                     {
-                        RLogger::error("[%s] Failed to write index file \"%s\". %s\n",
-                                       this->settings.getName().toUtf8().constData(),
-                                       this->indexFileName.toUtf8().constData(),
-                                       error.getMessage().toUtf8().constData());
+                        try
+                        {
+                            RLogger::debug("[%s] Writing index file \"%s\".\n",
+                                           this->settings.getName().toUtf8().constData(),
+                                           this->indexFileName.toUtf8().constData());
+                            this->fileIndex.writeToFile(this->indexFileName);
+                        }
+                        catch (const RError &error)
+                        {
+                            RLogger::error("[%s] Failed to write index file \"%s\". %s\n",
+                                           this->settings.getName().toUtf8().constData(),
+                                           this->indexFileName.toUtf8().constData(),
+                                           error.getMessage().toUtf8().constData());
+                        }
                     }
                 }
-
-                dataLocker.unlock();
-
                 emit this->requestCompleted(task.getId(),task.getObjectShared());
             }
 
@@ -151,6 +95,10 @@ int FileManager::perform()
         }
         this->stopFlag = false;
         this->syncMutex.unlock();
+
+        // Read tasks still running use this object.
+        this->readThreadPool.waitForDone();
+
         this->serviceMutex.unlock();
     }
     catch (const std::exception &e)
@@ -163,6 +111,95 @@ int FileManager::perform()
     }
 
     R_LOG_TRACE_RETURN(0);
+}
+
+bool FileManager::isReadOnlyAction(FileManagerTask::Action action)
+{
+    return (action == FileManagerTask::Action::ListFiles ||
+            action == FileManagerTask::Action::FileInfo ||
+            action == FileManagerTask::Action::RetrieveFile);
+}
+
+bool FileManager::executeTask(FileManagerTask &task)
+{
+    bool writeIndex = false;
+    RError::Type resultErrorType = RError::None;
+    QByteArray result;
+
+    if (task.getAction() == FileManagerTask::Action::ListFiles)
+    {
+        resultErrorType = this->listFiles(task.getExecutor(),result);
+        writeIndex = false;
+    }
+    else if (task.getAction() == FileManagerTask::Action::FileInfo)
+    {
+        resultErrorType = this->fileInfo(task.getExecutor(),task.getObject()->getInfo().getId(),result);
+        writeIndex = false;
+    }
+    else if (task.getAction() == FileManagerTask::Action::StoreFile)
+    {
+        resultErrorType = this->storeFile(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::ReplaceFile)
+    {
+        resultErrorType = this->replaceFile(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::UpdateFile)
+    {
+        resultErrorType = this->updateFile(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::UpdateFileAccessOwner)
+    {
+        resultErrorType = this->updateFileAccessOwner(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::UpdateFileAccessMode)
+    {
+        resultErrorType = this->updateFileAccessMode(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::UpdateFileVersion)
+    {
+        resultErrorType = this->updateFileVersion(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::UpdateFileTags)
+    {
+        resultErrorType = this->updateFileTags(task.getExecutor(),*task.getObject(),result);
+        writeIndex = true;
+    }
+    else if (task.getAction() == FileManagerTask::Action::RetrieveFile)
+    {
+        resultErrorType = this->retrieveFile(task.getExecutor(),*task.getObject(),result);
+        writeIndex = false;
+    }
+    else if (task.getAction() == FileManagerTask::Action::RemoveFile)
+    {
+        resultErrorType = this->removeFile(task.getExecutor(),task.getObject()->getInfo().getId(),result);
+        writeIndex = true;
+    }
+    else
+    {
+        RLogger::error("[%s] Unknown task \"%d\"\n",
+                       this->settings.getName().toUtf8().constData(),
+                       task.getAction());
+        resultErrorType = RError::Unknown;
+    }
+
+    task.getObject()->getContent().clear();
+    task.getObject()->getContent().push_back(result);
+    task.getObject()->setErrorType(resultErrorType);
+
+    return writeIndex;
+}
+
+void FileManager::recordStatisticsValue(const QString &key, double value)
+{
+    QMutexLocker statisticsLocker(&this->statisticsMutex);
+    this->statistics.recordValue(key,value);
 }
 
 void FileManager::stop()
@@ -249,10 +286,10 @@ QJsonObject FileManager::getStatisticsJson() const
 {
     RLogger::debug("[%s] Producting statistics\n",this->settings.getName().toUtf8().constData());
 
-    // The worker holds dataMutex for the full duration of disk I/O. Do not
+    // A write task holds dataLock for the full duration of disk I/O. Do not
     // stall the event loop behind a large upload: wait briefly, then fall back
-    // to the last snapshot.
-    if (!this->dataMutex.tryLock(statisticsLockTimeoutMs))
+    // to the last snapshot. Concurrent reads do not block this.
+    if (!this->dataLock.tryLockForRead(statisticsLockTimeoutMs))
     {
         RLogger::debug("[%s] File service is busy, returning last statistics snapshot\n",this->settings.getName().toUtf8().constData());
         QJsonObject jObject = this->lastStatisticsJson;
@@ -260,9 +297,13 @@ QJsonObject FileManager::getStatisticsJson() const
         return jObject;
     }
 
-    QJsonObject jObject = this->statistics.toJson();
+    QJsonObject jObject;
+    {
+        QMutexLocker statisticsLocker(&this->statisticsMutex);
+        jObject = this->statistics.toJson();
+    }
     jObject["index"] = this->fileIndex.getStatisticsJson();
-    this->dataMutex.unlock();
+    this->dataLock.unlock();
 
     this->lastStatisticsJson = jObject;
     return jObject;
@@ -480,7 +521,7 @@ RError::Type FileManager::storeFile(const RUserInfo &executor, const FileObject 
     this->fileIndex.registerObject(fileInfo);
 
     this->totalSize += fileInfo.getSize();
-    this->statistics.recordValue(FileManagerStatistics::Type::FileSizeStore,double(fileInfo.getSize()));
+    this->recordStatisticsValue(FileManagerStatistics::Type::FileSizeStore,double(fileInfo.getSize()));
 
     output = QJsonDocument(fileInfo.toJson()).toJson();
 
@@ -611,7 +652,7 @@ RError::Type FileManager::updateFile(const RUserInfo &executor, const FileObject
     this->fileIndex.registerObject(fileInfo);
 
     this->totalSize += fileInfo.getSize() - oldSize;
-    this->statistics.recordValue(FileManagerStatistics::Type::FileSizeUpdate,double(fileInfo.getSize()));
+    this->recordStatisticsValue(FileManagerStatistics::Type::FileSizeUpdate,double(fileInfo.getSize()));
 
     output = QJsonDocument(fileInfo.toJson()).toJson();
 
@@ -851,7 +892,7 @@ RError::Type FileManager::retrieveFile(const RUserInfo &executor, FileObject &ob
                        output.constData());
         R_LOG_TRACE_RETURN(RError::ReadFile);
     }
-    this->statistics.recordValue(FileManagerStatistics::Type::FileSizeRetrieve,double(object.getInfo().getSize()));
+    this->recordStatisticsValue(FileManagerStatistics::Type::FileSizeRetrieve,double(object.getInfo().getSize()));
 
     R_LOG_TRACE_RETURN(RError::None);
 }
@@ -897,7 +938,7 @@ RError::Type FileManager::removeFile(const RUserInfo &executor, const QUuid &id,
     fileInfo = this->fileIndex.unregisterObject(id);
 
     this->totalSize -= fileInfo.getSize();
-    this->statistics.recordValue(FileManagerStatistics::Type::FileSizeRemove,double(fileInfo.getSize()));
+    this->recordStatisticsValue(FileManagerStatistics::Type::FileSizeRemove,double(fileInfo.getSize()));
 
     output = QJsonDocument(fileInfo.toJson()).toJson();
     R_LOG_TRACE_RETURN(RError::None);
