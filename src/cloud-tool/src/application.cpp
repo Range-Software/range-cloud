@@ -279,6 +279,23 @@ void Application::onStarted()
             this->toolInput.addAction(RCloudToolAction::requestStatistics(this->httpClient, authUser, authToken));
         }
 
+        if (argumentsParser.isSet(RCloudAction::Action::IpFilterInfo::key))
+        {
+            this->toolInput.addAction(RCloudToolAction::requestIpFilterInfo(this->httpClient, authUser, authToken));
+        }
+
+        if (argumentsParser.isSet(RCloudAction::Action::IpFilterUpdate::key))
+        {
+            QJsonParseError parseError;
+            QJsonDocument ipFilterDocument(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8(),&parseError));
+            if (parseError.error != QJsonParseError::NoError || !ipFilterDocument.isObject())
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,
+                             "Option \"--json-content\" must be a Json object, for example {\"mode\": \"whitelist\", \"whitelist\": [\"127.0.0.1\", \"::1\"]}.");
+            }
+            this->toolInput.addAction(RCloudToolAction::requestIpFilterUpdate(this->httpClient, ipFilterDocument.object(), authUser, authToken));
+        }
+
         if (argumentsParser.isSet(RCloudAction::Action::Process::key))
         {
             RCloudProcessRequest processRequest(RCloudProcessRequest::fromJson(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8()).object()));

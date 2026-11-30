@@ -44,6 +44,8 @@ ActionManager::ActionManager(const ActionManagerSettings &settings, QObject *par
         if (actionName == RCloudAction::Action::FileUpdateAccessOwner::key ||
             actionName == RCloudAction::Action::Stop::key ||
             actionName == RCloudAction::Action::Statistics::key ||
+            actionName == RCloudAction::Action::IpFilterInfo::key ||
+            actionName == RCloudAction::Action::IpFilterUpdate::key ||
             actionName == RCloudAction::Action::Process::key ||
             actionName == RCloudAction::Action::UserAdd::key ||
             actionName == RCloudAction::Action::UserUpdate::key ||

@@ -1,4 +1,5 @@
 qt_add_executable(cloud
+    src/access_filter_manager.cpp
     src/action_handler.cpp
     src/action_manager.cpp
     src/action_manager_settings.cpp
@@ -27,6 +28,7 @@ qt_add_executable(cloud
     src/user_manager.cpp
     src/user_manager_settings.cpp
 
+    src/access_filter_manager.h
     src/action_handler.h
     src/action_manager.h
     src/action_manager_settings.h

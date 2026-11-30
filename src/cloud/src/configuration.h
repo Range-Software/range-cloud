@@ -1,7 +1,9 @@
 #ifndef CONFIGURATION_H
 #define CONFIGURATION_H
 
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QStringList>
 
 class Configuration
 {
@@ -45,6 +47,10 @@ class Configuration
         qint64 maxBodySize;
         quint32 maxConnections;
         quint32 maxConnectionsPerHost;
+
+        QString ipFilterMode;
+        QStringList ipWhitelist;
+        QStringList ipBlacklist;
 
         QString publicKey;
         QString privateKey;
@@ -102,6 +108,15 @@ class Configuration
 
         quint32 getMaxConnectionsPerHost() const;
         void setMaxConnectionsPerHost(quint32 maxConnectionsPerHost);
+
+        const QString &getIpFilterMode() const;
+        void setIpFilterMode(const QString &ipFilterMode);
+
+        const QStringList &getIpWhitelist() const;
+        void setIpWhitelist(const QStringList &ipWhitelist);
+
+        const QStringList &getIpBlacklist() const;
+        void setIpBlacklist(const QStringList &ipBlacklist);
 
         const QString &getPublicKey() const;
         void setPublicKey(const QString &publicKey);
@@ -210,6 +225,9 @@ class Configuration
         //! Create Json from configuration object.
         QJsonObject toJson() const;
 
+        //! Convert Json array of strings to string list. Throws RError if any value is not a string.
+        static QStringList stringListFromJson(const QJsonArray &jsonArray, const QString &key);
+
         //! Read from file.
         void readFile(const QString fileName);
 
@@ -301,6 +319,9 @@ class Configuration
 
         //! Get default maximum number of simultaneous connections per host (IP) accepted by the server.
         static quint32 getDefaultMaxConnectionsPerHost();
+
+        //! Get default IP filter mode ("blacklist" = block blacklisted addresses, "whitelist" = allow only whitelisted addresses).
+        static QString getDefaultIpFilterMode();
 
         //! Get default private key file path.
         static QString getDefaultPrivateKeyPath(const QString &cloudDirectoryPath = Configuration::getDefaultCloudDirectoryPath());

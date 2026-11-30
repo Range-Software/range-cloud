@@ -8,6 +8,7 @@
 
 #include <rcl_cloud_action.h>
 
+#include "access_filter_manager.h"
 #include "action_manager.h"
 #include "ai_query_manager.h"
 #include "file_manager.h"
@@ -37,6 +38,8 @@ class ActionHandler : public QObject
         ReportManager *reportManager;
         //! Pointer to mailer.
         Mailer *mailer;
+        //! Pointer to IP access filter manager.
+        AccessFilterManager *accessFilterManager;
 
         //! Map of file requests.
         QMap<QUuid,QUuid> fileRequests;
@@ -55,6 +58,7 @@ class ActionHandler : public QObject
                                FileManager *fileManager,
                                ReportManager *reportManager,
                                Mailer *mailer,
+                               AccessFilterManager *accessFilterManager,
                                QObject *parent = nullptr);
 
         //! Resolve action.
@@ -66,6 +70,11 @@ class ActionHandler : public QObject
         void onFileRequestCompleted(const QUuid &requestId, QSharedPointer<const FileObject> object);
         //! Process manager request is completed.
         void onProcessRequestCompleted(const QUuid &requestId, const RCloudProcessResult &result);
+
+    protected:
+
+        //! Extract IP address from "user@address:port" string.
+        static QHostAddress findRequestorAddress(const QString &from);
 
     signals:
 

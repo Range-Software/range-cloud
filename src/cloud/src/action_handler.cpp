@@ -16,6 +16,7 @@ ActionHandler::ActionHandler(UserManager *userManager,
                              FileManager *fileManager,
                              ReportManager *reportManager,
                              Mailer *mailer,
+                             AccessFilterManager *accessFilterManager,
                              QObject *parent)
     : QObject{parent}
     , userManager{userManager}
@@ -25,6 +26,7 @@ ActionHandler::ActionHandler(UserManager *userManager,
     , fileManager{fileManager}
     , reportManager{reportManager}
     , mailer{mailer}
+    , accessFilterManager{accessFilterManager}
     , startTime{QDateTime::currentDateTimeUtc()}
 {
     R_LOG_TRACE_IN;
@@ -287,6 +289,45 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         RCloudAction resolvedAction(action);
         resolvedAction.setData(QJsonDocument(jObject).toJson());
         resolvedAction.setErrorType(RError::None);
+        emit this->resolved(resolvedAction);
+    }
+    else if (action.getAction() == RCloudAction::Action::IpFilterInfo::key)
+    {
+        RCloudAction resolvedAction(action);
+        resolvedAction.setData(QJsonDocument(this->accessFilterManager->toJson()).toJson());
+        resolvedAction.setErrorType(RError::None);
+        emit this->resolved(resolvedAction);
+    }
+    else if (action.getAction() == RCloudAction::Action::IpFilterUpdate::key)
+    {
+        RCloudAction resolvedAction(action);
+
+        try
+        {
+            QJsonParseError parseError;
+            QJsonDocument jsonDocument = QJsonDocument::fromJson(action.getData(),&parseError);
+            if (parseError.error != QJsonParseError::NoError || !jsonDocument.isObject())
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,"IP filter update must be a Json object.");
+            }
+            QJsonObject ipFilterJson = this->accessFilterManager->update(jsonDocument.object(),
+                                                                        ActionHandler::findRequestorAddress(from),
+                                                                        executorInfo.getName());
+            resolvedAction.setData(QJsonDocument(ipFilterJson).toJson());
+            resolvedAction.setErrorType(RError::None);
+        }
+        catch (const RError &error)
+        {
+            RLogger::warning("[ActionHandler] %s\n",error.getMessage().toUtf8().constData());
+            resolvedAction.setData(error.getMessage().toUtf8());
+            resolvedAction.setErrorType(error.getType());
+        }
+        catch (...)
+        {
+            resolvedAction.setData(RError::getTypeMessage(RError::Unknown).toUtf8());
+            resolvedAction.setErrorType(RError::Unknown);
+        }
+
         emit this->resolved(resolvedAction);
     }
     else if (action.getAction() == RCloudAction::Action::Process::key)
@@ -1030,3 +1071,14 @@ void ActionHandler::onProcessRequestCompleted(const QUuid &requestId, const RClo
     R_LOG_TRACE_OUT;
 }
 
+QHostAddress ActionHandler::findRequestorAddress(const QString &from)
+{
+    // Format is "<user>@<address>:<port>"; IPv6 addresses contain colons, so the port is after the last one.
+    QString address = from.mid(from.lastIndexOf('@') + 1);
+    qsizetype portSeparator = address.lastIndexOf(':');
+    if (portSeparator > 0)
+    {
+        address.truncate(portSeparator);
+    }
+    return QHostAddress(address);
+}

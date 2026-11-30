@@ -5,6 +5,7 @@
 
 #include <rcl_http_server.h>
 
+#include "access_filter_manager.h"
 #include "action_handler.h"
 #include "action_manager.h"
 #include "ai_query_manager.h"
@@ -58,6 +59,9 @@ class Application : public QCoreApplication
 
         //! Report manager service.
         ReportManager *reportManager;
+
+        //! IP access filter manager (filter shared by all HTTP servers).
+        AccessFilterManager *accessFilterManager;
 
         //! Public HTTP server.
         RHttpServer *publicHttpServer;

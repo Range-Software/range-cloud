@@ -1,6 +1,8 @@
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QJsonArray>
 #include <QJsonDocument>
 
 #include <rbl_error.h>
@@ -8,6 +10,7 @@
 #include <rbl_utils.h>
 
 #include <rcl_cloud_session_manager.h>
+#include <rcl_http_access_filter.h>
 #include <rcl_http_server_settings.h>
 #include <rcl_report_record.h>
 
@@ -45,6 +48,9 @@ void Configuration::_init(const Configuration *pConfiguration)
         this->maxBodySize = pConfiguration->maxBodySize;
         this->maxConnections = pConfiguration->maxConnections;
         this->maxConnectionsPerHost = pConfiguration->maxConnectionsPerHost;
+        this->ipFilterMode = pConfiguration->ipFilterMode;
+        this->ipWhitelist = pConfiguration->ipWhitelist;
+        this->ipBlacklist = pConfiguration->ipBlacklist;
         this->publicKey = pConfiguration->publicKey;
         this->privateKey = pConfiguration->privateKey;
         this->privateKeyPassword = pConfiguration->privateKeyPassword;
@@ -74,6 +80,7 @@ Configuration::Configuration(const QString &cloudDirectory)
     , maxBodySize{Configuration::getDefaultMaxBodySize()}
     , maxConnections{Configuration::getDefaultMaxConnections()}
     , maxConnectionsPerHost{Configuration::getDefaultMaxConnectionsPerHost()}
+    , ipFilterMode{Configuration::getDefaultIpFilterMode()}
     , publicKey{Configuration::getDefaultPublicKeyPath(this->cloudDirectory)}
     , privateKey{Configuration::getDefaultPrivateKeyPath(this->cloudDirectory)}
     , privateKeyPassword{QString()}
@@ -183,6 +190,36 @@ quint32 Configuration::getMaxConnectionsPerHost() const
 void Configuration::setMaxConnectionsPerHost(quint32 maxConnectionsPerHost)
 {
     this->maxConnectionsPerHost = maxConnectionsPerHost;
+}
+
+const QString &Configuration::getIpFilterMode() const
+{
+    return this->ipFilterMode;
+}
+
+void Configuration::setIpFilterMode(const QString &ipFilterMode)
+{
+    this->ipFilterMode = ipFilterMode;
+}
+
+const QStringList &Configuration::getIpWhitelist() const
+{
+    return this->ipWhitelist;
+}
+
+void Configuration::setIpWhitelist(const QStringList &ipWhitelist)
+{
+    this->ipWhitelist = ipWhitelist;
+}
+
+const QStringList &Configuration::getIpBlacklist() const
+{
+    return this->ipBlacklist;
+}
+
+void Configuration::setIpBlacklist(const QStringList &ipBlacklist)
+{
+    this->ipBlacklist = ipBlacklist;
 }
 
 const QString &Configuration::getPublicKey() const
@@ -469,6 +506,18 @@ void Configuration::fromJson(const QJsonObject &json)
     {
         this->maxConnectionsPerHost = v.toString().toUInt();
     }
+    if (const QJsonValue &v = json["ipFilterMode"]; v.isString())
+    {
+        this->ipFilterMode = v.toString();
+    }
+    if (const QJsonValue &v = json["ipWhitelist"]; v.isArray())
+    {
+        this->ipWhitelist = Configuration::stringListFromJson(v.toArray(),"ipWhitelist");
+    }
+    if (const QJsonValue &v = json["ipBlacklist"]; v.isArray())
+    {
+        this->ipBlacklist = Configuration::stringListFromJson(v.toArray(),"ipBlacklist");
+    }
     if (const QJsonValue &v = json["publicKey"]; v.isString())
     {
         this->publicKey = v.toString();
@@ -551,6 +600,9 @@ QJsonObject Configuration::toJson() const
     json["maxBodySize"] = QString::number(this->maxBodySize);
     json["maxConnections"] = QString::number(this->maxConnections);
     json["maxConnectionsPerHost"] = QString::number(this->maxConnectionsPerHost);
+    json["ipFilterMode"] = this->ipFilterMode;
+    json["ipWhitelist"] = QJsonArray::fromStringList(this->ipWhitelist);
+    json["ipBlacklist"] = QJsonArray::fromStringList(this->ipBlacklist);
     json["publicKey"] = this->publicKey;
     json["privateKey"] = this->privateKey;
     json["privateKeyPassword"] = this->privateKeyPassword;
@@ -570,6 +622,22 @@ QJsonObject Configuration::toJson() const
     json["aiRemoteFileStoreSize"] = QString::number(this->aiRemoteFileStoreSize);
 
     return json;
+}
+
+QStringList Configuration::stringListFromJson(const QJsonArray &jsonArray, const QString &key)
+{
+    QStringList stringList;
+    for (const QJsonValue &value : jsonArray)
+    {
+        if (!value.isString())
+        {
+            throw RError(RError::Type::InvalidInput,R_ERROR_REF,
+                         "Configuration value \"%s\" must be an array of strings.",
+                         key.toUtf8().constData());
+        }
+        stringList.append(value.toString());
+    }
+    return stringList;
 }
 
 void Configuration::readFile(const QString fileName)
@@ -603,7 +671,8 @@ void Configuration::writeFile(const QString fileName) const
 {
     RLogger::info("[Configuration] Writing configuration file \"%s\".\n",fileName.toUtf8().constData());
 
-    QFile outFile(fileName);
+    // Written atomically: the configuration is also written at run time (IP filter updates).
+    QSaveFile outFile(fileName);
 
     if(!outFile.open(QIODevice::WriteOnly))
     {
@@ -615,9 +684,15 @@ void Configuration::writeFile(const QString fileName) const
 
     qint64 bytesOut = outFile.write(QJsonDocument(this->toJson()).toJson());
 
-    RLogger::info("[Configuration] Successfuly wrote \"%ld\" bytes to \"%s\".\n",bytesOut,outFile.fileName().toUtf8().constData());
+    if (!outFile.commit())
+    {
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,
+                     "Failed to write configuration file \"%s\". %s.",
+                     fileName.toUtf8().constData(),
+                     outFile.errorString().toUtf8().constData());
+    }
 
-    outFile.close();
+    RLogger::info("[Configuration] Successfuly wrote \"%ld\" bytes to \"%s\".\n",bytesOut,fileName.toUtf8().constData());
 }
 
 QString Configuration::buildPath(const QString &direcotryPath, const QString &basename)
@@ -758,6 +833,11 @@ quint32 Configuration::getDefaultMaxConnections()
 quint32 Configuration::getDefaultMaxConnectionsPerHost()
 {
     return RHttpServerSettings::defaultMaxConnectionsPerHost;
+}
+
+QString Configuration::getDefaultIpFilterMode()
+{
+    return RHttpAccessFilter::modeToString(RHttpAccessFilter::BlockBlacklisted);
 }
 
 QString Configuration::getDefaultPrivateKeyPath(const QString &cloudDirectoryPath)

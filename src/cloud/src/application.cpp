@@ -42,6 +42,7 @@ const QString Application::storeSettingsKey = "store-settings";
 Application::Application(int &argc, char **argv) :
     QCoreApplication(argc,argv),
     stopTimeout(1000),
+    accessFilterManager(nullptr),
     publicHttpServer(nullptr),
     privateHttpServer(nullptr),
     fileManager(nullptr),
@@ -74,6 +75,7 @@ Application::~Application()
 {
     delete this->publicHttpServer;
     delete this->privateHttpServer;
+    delete this->accessFilterManager;
     // fileManager and mailer are owned by RJobManager once submitted; it
     // deletes finished jobs itself, so deleting them here would double-free.
 }
@@ -322,6 +324,9 @@ void Application::onStarted()
         // starved (on small machines the default pool would deadlock).
         QThreadPool::globalInstance()->setMaxThreadCount(qMax(QThread::idealThreadCount(),4) + 2);
 
+        // IP access filter. A single filter is shared by all HTTP servers, so its rules apply on every port.
+        this->accessFilterManager = new AccessFilterManager(cloudDirectory,configuration);
+
         // User manager service
         UserManagerSettings userManagerSettings;
         userManagerSettings.setFileName(configuration.getUsersFilePath());
@@ -402,6 +407,7 @@ void Application::onStarted()
 
         this->publicHttpServer = new RHttpServer(RHttpServer::Public,publicHttpServerSettings);
         this->publicHttpServer->setAuthTokenValidator(this->userManager->getAuthTokenValidator());
+        this->publicHttpServer->setAccessFilter(this->accessFilterManager->getAccessFilter());
 
         QObject::connect(this->publicHttpServer, &RHttpServer::ready, this, &Application::publicHttpServiceReady);
         QObject::connect(this->publicHttpServer, &RHttpServer::started, this, &Application::publicHttpServiceStarted);
@@ -424,6 +430,7 @@ void Application::onStarted()
         privateHttpServerSettings.setMaxConnectionsPerHost(configuration.getMaxConnectionsPerHost());
 
         this->privateHttpServer = new RHttpServer(RHttpServer::Private,privateHttpServerSettings);
+        this->privateHttpServer->setAccessFilter(this->accessFilterManager->getAccessFilter());
 
         QObject::connect(this->privateHttpServer, &RHttpServer::ready, this, &Application::privateHttpServiceReady);
         QObject::connect(this->privateHttpServer, &RHttpServer::started, this, &Application::privateHttpServiceStarted);
@@ -441,6 +448,7 @@ void Application::onStarted()
                                                 this->fileManager,
                                                 this->reportManager,
                                                 this->mailer,
+                                                this->accessFilterManager,
                                                 this);
         QObject::connect(this->actionHandler, &ActionHandler::resolved, this, &Application::actionResolved);
 

@@ -28,6 +28,15 @@
 - Service statistics keep only the 10,000 most recent samples per value, so memory use no longer grows with the number of handled requests
 - The limits on processes, AI queries, request threads and file read threads are built-in defaults; they are not configurable yet
 
+#### Access control
+
+- New configuration settings `ipWhitelist` and `ipBlacklist` (JSON arrays of IP addresses or CIDR subnets, IPv4 or IPv6, for example `"203.0.113.7"` or `"10.0.0.0/8"`) and `ipFilterMode` (`"blacklist"` or `"whitelist"`, default `"blacklist"`)
+- A whitelisted address is always allowed and a blacklisted address is always blocked. Other addresses are allowed in mode `"blacklist"` and blocked in mode `"whitelist"`
+- The rules apply to both the public and the private HTTP server. A refused connection is closed before the TLS handshake and logged
+- An invalid entry or mode stops the server at start-up instead of being ignored
+- New actions `ip-filter-info` and `ip-filter-update` (cloud-tool: `--ip-filter-info`, `--ip-filter-update --json-content='{"mode": "...", "whitelist": [...], "blacklist": [...]}'`) show and change the rules while the server is running. Only root may run them by default. An update replaces the keys it contains, takes effect immediately on both ports and is saved to `configuration.json`. It is refused if an entry is invalid or if the new rules would block the address the request came from
+- `configuration.json` is written atomically, so a crash during a write can no longer truncate it
+
 #### Statistics
 
 - The `statistics` action no longer blocks the server while a large file is being written; it returns the last snapshot marked `"stale": true` instead
@@ -62,6 +71,7 @@
 - The server needs write permission to its `config/` directory, not only to the files in it: the atomic writes create a temporary file next to `users.json` and the file store index and then rename it
 - A file listing, information or download request may see a change to the same file that was requested right after it; for example, a download immediately followed by a removal of the same file may fail. A request sent after a change has completed always sees that change
 - The certificates and keys of the server's outgoing HTTP connections are loaded once; replaced certificate files take effect after a restart
+- The default `ipFilterMode` is `"blacklist"` with empty lists, so existing installations accept connections as before. In mode `"whitelist"`, add the addresses `cloud-tool` and local scripts connect from (for example `127.0.0.1` and `::1`), or they will be refused too. Changes made by editing `configuration.json` take effect after a restart; changes made with `ip-filter-update` take effect immediately. The new actions are added to `actions.json` at start-up with root as the owner
 
 ### Submodules
 

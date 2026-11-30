@@ -4,6 +4,9 @@
   * [Send a test request (ping) to the cloud server](#send-a-test-request-ping-to-the-cloud-server)
   * [Cloud server statistics](#cloud-server-statistics)
   * [Stop the cloud server](#stop-the-cloud-server)
+* [IP filter](#ip-filter)
+  * [Get IP filter rules](#get-ip-filter-rules)
+  * [Update IP filter rules](#update-ip-filter-rules)
 * [File store](#file-store)
   * [List files on the cloud server](#list-files-on-the-cloud-server)
   * [Get file information](#get-file-information)
@@ -136,6 +139,59 @@ GET https://<host>:<port>/stop/
 **Response:**
 ```
 <status-message>
+```
+
+---
+
+## IP filter
+
+The IP filter applies to both the public and the private port. A whitelisted address is always allowed and a blacklisted address is always blocked. Any other address is allowed in mode `"blacklist"` and blocked in mode `"whitelist"`. Entries are IPv4 or IPv6 addresses or subnets in CIDR notation. Both actions are allowed only to root by default.
+
+### Get IP filter rules
+```
+GET https://<host>:<port>/ip-filter-info/
+```
+**Body:**
+```
+<empty>
+```
+**Response:**
+```
+{
+    "mode": "<blacklist|whitelist>",
+    "whitelist": [
+        "<address-or-subnet-1>",
+        ...
+    ],
+    "blacklist": [
+        "<address-or-subnet-1>",
+        ...
+    ]
+}
+```
+
+### Update IP filter rules
+```
+POST https://<host>:<port>/ip-filter-update/
+```
+**Body:**
+```
+{
+    "mode": "<blacklist|whitelist>",
+    "whitelist": [
+        "127.0.0.1",
+        "::1",
+        "10.0.0.0/8"
+    ],
+    "blacklist": [
+        "203.0.113.0/24"
+    ]
+}
+```
+_NOTE: Each key is optional, but at least one must be present. A key which is present replaces the current value; an empty array clears the list. The update is refused if any entry is invalid or if the new rules would block the address the request came from. On success the rules are applied immediately on both ports and stored in the configuration file._
+**Response:**
+```
+<new rules in the same form as for ip-filter-info>
 ```
 
 ---

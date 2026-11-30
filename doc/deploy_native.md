@@ -76,6 +76,31 @@ Network ports:
 
 Ensure these ports are open in your firewall. The public port is used by clients; the private port is used for administration via `cloud-tool`.
 
+### IP address filtering
+
+`etc/configuration.json` in the cloud directory can restrict which IP addresses may connect. The rules apply to both ports:
+
+```json
+"ipFilterMode": "whitelist",
+"ipWhitelist": ["127.0.0.1", "::1", "192.168.1.0/24"],
+"ipBlacklist": ["192.168.1.66"]
+```
+
+- `ipWhitelist`: addresses or CIDR subnets that are always allowed.
+- `ipBlacklist`: addresses or CIDR subnets that are always blocked (unless also whitelisted).
+- `ipFilterMode`: `"blacklist"` (default) allows every other address; `"whitelist"` allows only whitelisted addresses.
+
+Restart the service after editing these settings in the file. An invalid entry stops the server at start-up. In `"whitelist"` mode, keep `127.0.0.1` and `::1` in the whitelist so local `cloud-tool` calls and scripts still work.
+
+The rules can also be shown and changed while the server runs, as root on the private port. Changes take effect immediately and are saved to `configuration.json`:
+
+```bash
+cloud_tool.sh --ip-filter-info
+cloud_tool.sh --ip-filter-update --json-content='{"blacklist": ["203.0.113.0/24"]}'
+```
+
+Only the keys given are replaced (`mode`, `whitelist`, `blacklist`); an empty array clears a list. An update that would block the address `cloud-tool` connects from is refused.
+
 ---
 
 ## Step 1: Extract the Package
