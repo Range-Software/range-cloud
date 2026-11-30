@@ -2,7 +2,7 @@
 
 ### Requirements
 
-- Qt 6.12 is now the minimum required version (CMake 3.25 minimum); CI builds with Qt 6.12.0
+- Qt 6.12 is now the minimum required version (CMake 3.25 minimum)
 
 ### Improvements
 
@@ -76,9 +76,9 @@
 ### Submodules
 
 - range-ai-lib @ v1.2.0
-- range-base-lib @ v1.2.1
-- range-build-tools @ v1.1.0
-- range-cloud-lib @ v1.3.0
+- range-base-lib @ v1.2.2
+- range-build-tools @ v1.2.0
+- range-cloud-lib @ v1.4.0
 
 ---
 
