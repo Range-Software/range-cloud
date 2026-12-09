@@ -68,6 +68,8 @@ The public port does not ask for a client certificate. A user authenticates by a
 * `auth-user` – the user name
 * `auth-token` – the content of one of that user's valid authentication tokens (see [User authentication tokens management](#user-authentication-tokens-management))
 
+_NOTE: An authentication token can be used **once**. The server removes it as soon as it has been used to authenticate a request, whether or not the request then succeeds, so a client needs a new token for each request._
+
 ```
 GET https://<host>:<public-port>/list-files/?auth-user=<user-name>&auth-token=<token>
 ```
@@ -1109,7 +1111,7 @@ GET https://<host>:<port>/user-token-generate/?resource-name=<user-name>
     "validity": "<timestamp>"
 }
 ```
-_NOTE: A new token is valid for one month. The user is also notified by email that a token was created._
+_NOTE: A new token is valid for one month or until it is used once to authenticate a request, whichever comes first. The user is also notified by email that a token was created._
 
 ### Remove user authentication token
 ```
@@ -1123,6 +1125,7 @@ GET https://<host>:<port>/user-token-remove/?resource-id=<uid>&resource-name=<us
 ```
 <uid>
 ```
+_NOTE: `resource-name` is optional. If it is left out, the token is removed from the user who owns it; the executing user must still be that user, `root`, or a member of the `root` group._
 
 ---
 

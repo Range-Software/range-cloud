@@ -709,26 +709,36 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         try
         {
-            if (!executorInfo.isUser(action.getResourceName()) &&
-                !executorInfo.isUser(RUserInfo::rootUser) &&
-                !executorInfo.hasGroup(RUserInfo::rootGroup))
+            RAuthToken tokenToRemove = this->userManager->findToken(action.getResourceId());
+
+            // Resource name is optional: clients which know only the token id
+            // (cloud-tool, older clients) remove the token of its owner.
+            QString resourceName = action.getResourceName();
+            if (resourceName.isEmpty())
             {
-                QString message = QString("%1. User \"%2\" is not alowed to remove authentication token with resource name \"%3\".").arg(
+                resourceName = tokenToRemove.getResourceName();
+            }
+
+            if (resourceName.isEmpty() ||
+                (!executorInfo.isUser(resourceName) &&
+                 !executorInfo.isUser(RUserInfo::rootUser) &&
+                 !executorInfo.hasGroup(RUserInfo::rootGroup)))
+            {
+                QString message = QString("%1. User \"%2\" is not alowed to remove authentication token \"%3\".").arg(
                     RError::getTypeMessage(RError::Unauthorized),
                     executorInfo.getName(),
-                    action.getResourceName());
+                    action.getResourceId().toString(QUuid::WithoutBraces));
                 throw RError(RError::Unauthorized,R_ERROR_REF,message);
             }
 
             // The token being removed must actually belong to the resource
             // name the executor was authorized against.
-            RAuthToken tokenToRemove = this->userManager->findToken(action.getResourceId());
-            if (tokenToRemove.isNull() || tokenToRemove.getResourceName() != action.getResourceName())
+            if (tokenToRemove.isNull() || tokenToRemove.getResourceName() != resourceName)
             {
                 QString message = QString("%1. Token \"%2\" does not belong to resource name \"%3\".").arg(
                     RError::getTypeMessage(RError::Unauthorized),
                     action.getResourceId().toString(QUuid::WithoutBraces),
-                    action.getResourceName());
+                    resourceName);
                 throw RError(RError::Unauthorized,R_ERROR_REF,message);
             }
 

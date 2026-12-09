@@ -104,7 +104,7 @@ RCloudProcessInfo ProcessManager::updateProcessAccessRights(const QString &name,
             return this->processes[i];
         }
     }
-    throw RError(RError::Type::InvalidInput,R_ERROR_REF,"Action name \"%s\" does not exist.",name.toUtf8().constData());
+    throw RError(RError::Type::InvalidInput,R_ERROR_REF,"Process name \"%s\" does not exist.",name.toUtf8().constData());
 }
 
 const QList<RCloudProcessInfo> &ProcessManager::getProcesses() const

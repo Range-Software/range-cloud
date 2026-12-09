@@ -16,6 +16,65 @@
 #include "application.h"
 #include "main_task.h"
 
+//! File options which given action reads, in the order they are listed in help.
+static QStringList findActionFileOptions(const QString &actionKey)
+{
+    const QString &id = RCloudAction::Resource::Id::key;
+    const QString &name = RCloudAction::Resource::Name::key;
+    const QString &path = RCloudAction::Resource::Path::key;
+    const QString json = QStringLiteral("json-content");
+
+    static const QMap<QString,QStringList> actionFileOptions = {
+        { RCloudAction::Action::FileInfo::key,                 { id } },
+        { RCloudAction::Action::FileUpload::key,               { path, name } },
+        { RCloudAction::Action::FileReplace::key,              { path, name } },
+        { RCloudAction::Action::FileUpdate::key,               { id, path, name } },
+        { RCloudAction::Action::FileUpdateAccessOwner::key,    { id, json } },
+        { RCloudAction::Action::FileUpdateAccessMode::key,     { id, json } },
+        { RCloudAction::Action::FileUpdateVersion::key,        { id, json } },
+        { RCloudAction::Action::FileUpdateTags::key,           { id, json } },
+        { RCloudAction::Action::FileDownload::key,             { id, path } },
+        { RCloudAction::Action::FileRemove::key,               { id } },
+        { RCloudAction::Action::IpFilterUpdate::key,           { json } },
+        { RCloudAction::Action::Process::key,                  { json } },
+        { RCloudAction::Action::ProcessUpdateAccessOwner::key, { name, json } },
+        { RCloudAction::Action::ProcessUpdateAccessMode::key,  { name, json } },
+        { RCloudAction::Action::ActionUpdateAccessOwner::key,  { name, json } },
+        { RCloudAction::Action::ActionUpdateAccessMode::key,   { name, json } },
+        { RCloudAction::Action::UserInfo::key,                 { name } },
+        { RCloudAction::Action::UserAdd::key,                  { name } },
+        { RCloudAction::Action::UserUpdate::key,               { name, json } },
+        { RCloudAction::Action::UserRemove::key,               { name } },
+        { RCloudAction::Action::UserRegister::key,             { name } },
+        { RCloudAction::Action::ListUserTokens::key,           { name } },
+        { RCloudAction::Action::UserTokenGenerate::key,        { name } },
+        { RCloudAction::Action::UserTokenRemove::key,          { id } },
+        { RCloudAction::Action::GroupInfo::key,                { name } },
+        { RCloudAction::Action::GroupAdd::key,                 { name } },
+        { RCloudAction::Action::GroupRemove::key,              { name } },
+        { RCloudAction::Action::SubmitReport::key,             { json } },
+        { RCloudAction::Action::AIQuery::key,                  { json } },
+        { RCloudAction::Action::AIQueryResult::key,            { id } },
+    };
+
+    return actionFileOptions.value(actionKey);
+}
+
+//! Action description followed by the file options the action needs.
+static QString buildActionDescription(const QString &actionKey, const QString &description)
+{
+    QStringList fileOptions = findActionFileOptions(actionKey);
+    if (fileOptions.isEmpty())
+    {
+        return description;
+    }
+    for (QString &option : fileOptions)
+    {
+        option.prepend("--");
+    }
+    return QString("%1 (requires %2)").arg(description,fileOptions.join(", "));
+}
+
 Application::Application(int &argc, char **argv)
     : QCoreApplication(argc,argv)
     , httpClient(nullptr)
@@ -63,7 +122,7 @@ void Application::onStarted()
         QMap<QString,QString> actionMap = RCloudAction::getActionMap();
         for (auto iter = actionMap.cbegin(); iter != actionMap.cend(); ++iter)
         {
-            validOptions.append(RArgumentOption(iter.key(),RArgumentOption::None,QVariant(),iter.value(),RArgumentOption::Action,false));
+            validOptions.append(RArgumentOption(iter.key(),RArgumentOption::None,QVariant(),buildActionDescription(iter.key(),iter.value()),RArgumentOption::Action,false));
         }
 
         validOptions.append(RArgumentOption(RCloudAction::Resource::Path::key,RArgumentOption::Path,QVariant(),RCloudAction::Resource::Path::description,RArgumentOption::File,false));
@@ -407,14 +466,14 @@ void Application::onStarted()
         {
             QString processName = argumentsParser.getValue(RCloudAction::Resource::Name::key).toString();
             RAccessOwner accessOwner(RAccessOwner::fromJson(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8()).object()));
-            this->toolInput.addAction(RCloudToolAction::requestActionUpdateAccessOwner(this->httpClient, processName, accessOwner, authUser, authToken));
+            this->toolInput.addAction(RCloudToolAction::requestProcessUpdateAccessOwner(this->httpClient, processName, accessOwner, authUser, authToken));
         }
 
         if (argumentsParser.isSet(RCloudAction::Action::ProcessUpdateAccessMode::key))
         {
             QString processName = argumentsParser.getValue(RCloudAction::Resource::Name::key).toString();
             RAccessMode accessMode(RAccessMode::fromJson(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8()).object()));
-            this->toolInput.addAction(RCloudToolAction::requestActionUpdateAccessMode(this->httpClient, processName, accessMode, authUser, authToken));
+            this->toolInput.addAction(RCloudToolAction::requestProcessUpdateAccessMode(this->httpClient, processName, accessMode, authUser, authToken));
         }
 
         if (argumentsParser.isSet(RCloudAction::Action::SubmitReport::key))
@@ -427,6 +486,12 @@ void Application::onStarted()
         {
             RCloudAIQueryRequest aiQueryRequest(RCloudAIQueryRequest::fromJson(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8()).object()));
             this->toolInput.addAction(RCloudToolAction::requestAIQuery(this->httpClient, aiQueryRequest, authUser, authToken));
+        }
+
+        if (argumentsParser.isSet(RCloudAction::Action::AIQueryResult::key))
+        {
+            QUuid id = argumentsParser.getValue(RCloudAction::Resource::Id::key).toUuid();
+            this->toolInput.addAction(RCloudToolAction::requestAIQueryResult(this->httpClient, id, authUser, authToken));
         }
     }
     catch (const RError &error)

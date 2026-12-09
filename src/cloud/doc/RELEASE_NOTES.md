@@ -1,6 +1,16 @@
 ## Version 1.2.1
 
+### Improvements
+
+- `cloud-tool --help` lists after each action the file options it needs, for example `--file-info ... (requires --resource-id)`
+- `cloud-tool --ai-query-result --resource-id=<query-id>` fetches the result of an AI query submitted earlier, and waits for it if it is still pending. Previously the option was accepted and ignored
+- `user-token-remove` no longer needs `resource-name`; without it the token is removed from the user who owns it
+
 ### Bug Fixes
+
+- `cloud-tool --process-update-access-owner` and `--process-update-access-mode` changed the access of the action with the given name instead of the process
+- `cloud-tool --user-token-remove` always failed with "Unauthorized", because it sends only the token id and the server required the user name too. This also fixes removing tokens from other clients which send only the token id
+- Changing the access rights of a process that does not exist reported "Action name ... does not exist" instead of "Process name ... does not exist"
 
 #### Security
 
