@@ -1,3 +1,21 @@
+## Version 1.2.1
+
+### Bug Fixes
+
+#### Security
+
+- Authentication tokens are no longer written to the log. The server logged the full URL of every request on the public port, including the `auth-token` query parameter; the token value is now shown as `<hidden>`
+
+### Upgrade Notes
+
+- Logs written by earlier versions may contain valid authentication tokens. Remove or restrict access to old log files, or remove and regenerate the affected tokens
+
+### Submodules
+
+- range-cloud-lib @ v1.4.1
+
+---
+
 ## Version 1.2.0
 
 ### Requirements

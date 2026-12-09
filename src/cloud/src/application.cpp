@@ -183,7 +183,7 @@ void Application::onStarted()
         validOptions.append(RArgumentOption(Application::printSettingsKey,RArgumentOption::Switch,QVariant(),"Print settings and exit",RArgumentOption::Optional,false));
         validOptions.append(RArgumentOption(Application::storeSettingsKey,RArgumentOption::Switch,QVariant(),"Store settings and exit",RArgumentOption::Optional,false));
 
-        RArgumentsParser argumentsParser(Application::arguments(),validOptions,false);
+        RArgumentsParser argumentsParser(Application::arguments(),validOptions,RArgumentsParser::Files::None);
 
         if (argumentsParser.isSet(Application::logDebugKey))
         {

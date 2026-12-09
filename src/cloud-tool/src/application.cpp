@@ -78,7 +78,7 @@ void Application::onStarted()
         validOptions.append(RArgumentOption("access-mode-mask-options",RArgumentOption::Switch,QVariant(),"Print access mode mask values",RArgumentOption::Help,false));
         validOptions.append(RArgumentOption("print-actions",RArgumentOption::Switch,QVariant(),"Print url addresses",RArgumentOption::Help,false));
 
-        RArgumentsParser argumentsParser(Application::arguments(),validOptions,false);
+        RArgumentsParser argumentsParser(Application::arguments(),validOptions,RArgumentsParser::Files::None);
 
         if (argumentsParser.isSet("help"))
         {

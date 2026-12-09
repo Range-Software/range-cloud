@@ -1068,9 +1068,11 @@ GET https://<host>:<port>/user-register/?resource-name=<user-name>
 
 ## User authentication tokens management
 
+_NOTE: `resource-name` is the user whose tokens are listed, generated or removed. The request is refused with "Unauthorized" unless the executing user is that user, `root`, or a member of the `root` group. `validity` is the expiry time in seconds since 1970-01-01 UTC._
+
 ### List authentication tokens for given user
 ```
-GET https://<host>:<port>/list-user-tokens/
+GET https://<host>:<port>/list-user-tokens/?resource-name=<user-name>
 ```
 **Body:**
 ```
@@ -1092,7 +1094,7 @@ GET https://<host>:<port>/list-user-tokens/
 
 ### Generate user authentication token
 ```
-GET https://<host>:<port>/user-token-generate/?resource-id=<uid>&resource-name=<user-name>
+GET https://<host>:<port>/user-token-generate/?resource-name=<user-name>
 ```
 **Body:**
 ```
@@ -1107,6 +1109,7 @@ GET https://<host>:<port>/user-token-generate/?resource-id=<uid>&resource-name=<
     "validity": "<timestamp>"
 }
 ```
+_NOTE: A new token is valid for one month. The user is also notified by email that a token was created._
 
 ### Remove user authentication token
 ```
