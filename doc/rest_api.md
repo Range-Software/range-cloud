@@ -1,5 +1,9 @@
 # Range Cloud - REST API
 
+* [Authentication](#authentication)
+  * [Public port](#public-port)
+  * [Private port](#private-port)
+  * [Permissions](#permissions)
 * [Service](#service)
   * [Send a test request (ping) to the cloud server](#send-a-test-request-ping-to-the-cloud-server)
   * [Cloud server statistics](#cloud-server-statistics)
@@ -50,6 +54,41 @@
 * [Artificial intelligence](#artificial-intelligence)
   * [Submit AI query](#submit-ai-query)
   * [Fetch AI query result](#fetch-ai-query-result)
+
+---
+
+## Authentication
+
+The cloud server listens on two HTTPS ports. Both use the same server certificate and the same IP filter rules; they differ in how the user who executes a request is identified.
+
+### Public port
+
+The public port does not ask for a client certificate. A user authenticates by adding two query parameters to any request URL:
+
+* `auth-user` – the user name
+* `auth-token` – the content of one of that user's valid authentication tokens (see [User authentication tokens management](#user-authentication-tokens-management))
+
+```
+GET https://<host>:<public-port>/list-files/?auth-user=<user-name>&auth-token=<token>
+```
+
+These parameters go alongside any other query parameters, for example `?resource-id=<uid>&auth-user=<user-name>&auth-token=<token>`.
+
+_NOTE: If the parameters are missing, the token does not belong to the user, or the token has expired, the request is **not** rejected; it is executed as the `guest` user. A request then fails only if `guest` is not allowed to run the action. URL-encode the token, and do not log or share request URLs, because they carry the token._
+
+### Private port
+
+The private port requires a TLS client certificate signed by the CA the cloud server trusts. The certificate's common name (CN) is used as the user name; no `auth-user` or `auth-token` parameters are needed. The request is rejected with an "Invalid user" error if no user with that name exists.
+
+```
+curl --cert <client-cert.pem> --key <client-key.pem> --cacert <ca.pem> https://<host>:<private-port>/list-files/
+```
+
+Authentication tokens are generated on the private port (for example by `root` with `cloud-tool`) and handed to users who connect through the public port.
+
+### Permissions
+
+Each action has an owner and an access mode (see [Action management](#action-management)). The authenticated user, or `guest`, must have execute permission on the action, otherwise the request fails with "Unauthorized access".
 
 ---
 
@@ -210,34 +249,36 @@ GET https://<host>:<port>/list-files/
 ```
 **Response:**
 ```
-"files": [
-    {
-        "id": "<uid>",
-        "path": "<file-path>",
-        "size": "<bytes>",
-        "created": "<date-time>",
-        "updated": "<date-time>",
-        "version": "<version>",
-        "access": {
-            "mode": {
-                "user": <access-mode>,
-                "group": <access-mode>,
-                "other": <access-mode>
+{
+    "files": [
+        {
+            "id": "<uid>",
+            "path": "<file-path>",
+            "size": "<bytes>",
+            "created": "<date-time>",
+            "updated": "<date-time>",
+            "version": "<version>",
+            "access": {
+                "mode": {
+                    "user": <access-mode>,
+                    "group": <access-mode>,
+                    "other": <access-mode>
+                },
+                "owner": {
+                    "user": "<owner-username>",
+                    "group": "<owner-group>"
+                }
             },
-            "owner": {
-                "user": "<owner-username>",
-                "group": "<owner-group>"
-            }
-        },
-        "tags": [
-            "<tag-1>",
-            "<tag-2>",
-            ...
-            "<tag-n>"
-        ],
-        "md5Checksum": "<md5-base64>"
-    }
-]
+            "tags": [
+                "<tag-1>",
+                "<tag-2>",
+                ...
+                "<tag-n>"
+            ],
+            "md5Checksum": "<md5-base64>"
+        }
+    ]
+}
 ```
 
 ### Get file information
@@ -636,24 +677,26 @@ GET https://<host>:<port>/list-processes/
 ```
 **Response:**
 ```
-"processes": [
-    {
-        "name": "<process-name>",
-        "executable": "<path-to-executable>",
-        "arguments": "<process-command-line-arguments>",
-        "access": {
-            "mode": {
-                "user": <access-mode>,
-                "group": <access-mode>,
-                "other": <access-mode>
-            },
-            "owner": {
-                "user": "<owner-username>",
-                "group": "<owner-group>"
+{
+    "processes": [
+        {
+            "name": "<process-name>",
+            "executable": "<path-to-executable>",
+            "arguments": "<process-command-line-arguments>",
+            "access": {
+                "mode": {
+                    "user": <access-mode>,
+                    "group": <access-mode>,
+                    "other": <access-mode>
+                },
+                "owner": {
+                    "user": "<owner-username>",
+                    "group": "<owner-group>"
+                }
             }
         }
-    }
-]
+    ]
+}
 ```
 
 ### Update process access owner on the cloud server
@@ -744,22 +787,24 @@ GET https://<host>:<port>/list-actions/
 ```
 **Response:**
 ```
-"actions": [
-    {
-        "name": "<action-name>".
-        "access": {
-            "mode": {
-                "user": <access-mode>,
-                "group": <access-mode>,
-                "other": <access-mode>
-            },
-            "owner": {
-                "user": "<owner-username>",
-                "group": "<owner-group>"
+{
+    "actions": [
+        {
+            "name": "<action-name>",
+            "access": {
+                "mode": {
+                    "user": <access-mode>,
+                    "group": <access-mode>,
+                    "other": <access-mode>
+                },
+                "owner": {
+                    "user": "<owner-username>",
+                    "group": "<owner-group>"
+                }
             }
         }
-    }
-]
+    ]
+}
 ```
 
 ### Update action access owner on the cloud server
@@ -776,7 +821,7 @@ POST https://<host>:<port>/action-update-access-owner/?resource-name=<resource-n
 **Response:**
 ```
 {
-    "name": "<action-name>".
+    "name": "<action-name>",
     "access": {
         "mode": {
             "user": <access-mode>,
@@ -817,7 +862,7 @@ POST https://<host>:<port>/action-update-access-mode/?resource-name=<resource-na
 **Response:**
 ```
 {
-    "name": "<action-name>".
+    "name": "<action-name>",
     "access": {
         "mode": {
             "user": <access-mode>,
@@ -846,24 +891,26 @@ GET https://<host>:<port>/list-users/
 ```
 **Response:**
 ```
-"users": [
-    {
-        "name": "<user-name>",
-        "groups": [
-            "<group-name-1>",
-            "<group-name-2>",
-            ...
-            "<group-name-n>"
-        ],
-        "quotas": {
-            "files": {
-                "fileCount": "100",
-                "fileSize": "104857600",
-                "storeSize": "104857600"
+{
+    "users": [
+        {
+            "name": "<user-name>",
+            "groups": [
+                "<group-name-1>",
+                "<group-name-2>",
+                ...
+                "<group-name-n>"
+            ],
+            "quotas": {
+                "files": {
+                    "fileCount": "100",
+                    "fileSize": "104857600",
+                    "storeSize": "104857600"
+                }
             }
         }
-    }
-]
+    ]
+}
 ```
 
 ### Get user information
@@ -1031,14 +1078,16 @@ GET https://<host>:<port>/list-user-tokens/
 ```
 **Response:**
 ```
-"tokens": [
-    {
-        "content": "<token>",
-        "id": "<uid>",
-        "resource": "<user-name>",
-        "validity": "<timestamp>"
-    }
-]
+{
+    "tokens": [
+        {
+            "content": "<token>",
+            "id": "<uid>",
+            "resource": "<user-name>",
+            "validity": "<timestamp>"
+        }
+    ]
+}
 ```
 
 ### Generate user authentication token
@@ -1086,11 +1135,13 @@ GET https://<host>:<port>/list-groups/
 ```
 **Response:**
 ```
-"groups": [
-    {
-        "name": "<group-name>"
-    }
-]
+{
+    "groups": [
+        {
+            "name": "<group-name>"
+        }
+    ]
+}
 ```
 
 ### Get group information
@@ -1142,19 +1193,21 @@ GET https://<host>:<port>/group-remove/?resource-name=<group-name>
 
 ### Submit report
 ```
-GET https://<host>:<port>/submit-report/
+POST https://<host>:<port>/submit-report/
 ```
 **Body:**
 ```
 {
-    "created": "1.1.1970"
-    "report": "Report text"
-    "comment": "Additional comments"
+    "created": "<date-time>",
+    "report": "<report-text-base64>",
+    "comment": "<comment-text-base64>"
 }
 ```
+_NOTE: `created` uses the same date-time format as file information (for example `Thu Nov 12 01:10:51 2026`). `report` and `comment` are UTF-8 text encoded in Base64._
+
 **Response:**
 ```
-<report-status>
+Report (id=<uid>) has been stored.
 ```
 
 ---
