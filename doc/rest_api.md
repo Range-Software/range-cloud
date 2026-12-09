@@ -198,6 +198,8 @@ _NOTE: Each key is optional, but at least one must be present. A key which is pr
 
 ## File store
 
+_NOTE: In every file information object, `created` and `updated` are date-time strings in Qt text format, local time of the server (for example `Thu Nov 12 01:10:51 2026`), not numbers of seconds. `md5Checksum` is the MD5 checksum of the file content, Base64-encoded without trailing `=` padding (for example `1B2M2Y8AsgTpgAmY7PhCfg`); it is empty if the checksum could not be computed._
+
 ### List files on the cloud server
 ```
 GET https://<host>:<port>/list-files/
@@ -213,8 +215,8 @@ GET https://<host>:<port>/list-files/
         "id": "<uid>",
         "path": "<file-path>",
         "size": "<bytes>",
-        "created": "<seconds-since-epoch>",
-        "updated": "<seconds-since-epoch>",
+        "created": "<date-time>",
+        "updated": "<date-time>",
         "version": "<version>",
         "access": {
             "mode": {
@@ -232,7 +234,8 @@ GET https://<host>:<port>/list-files/
             "<tag-2>",
             ...
             "<tag-n>"
-        ]
+        ],
+        "md5Checksum": "<md5-base64>"
     }
 ]
 ```
@@ -251,8 +254,8 @@ GET https://<host>:<port>/file-info/?resource-id=<uid>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -270,7 +273,8 @@ GET https://<host>:<port>/file-info/?resource-id=<uid>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -288,8 +292,8 @@ PUT https://<host>:<port>/file-upload/?resource-name=<file-path>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -307,7 +311,8 @@ PUT https://<host>:<port>/file-upload/?resource-name=<file-path>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -328,8 +333,8 @@ PUT https://<host>:<port>/file-replace/?resource-name=<file-path>
         "id": "<uid>",
         "path": "<file-path>",
         "size": "<bytes>",
-        "created": "<seconds-since-epoch>",
-        "updated": "<seconds-since-epoch>",
+        "created": "<date-time>",
+        "updated": "<date-time>",
         "version": "<version>",
         "access": {
             "mode": {
@@ -347,7 +352,8 @@ PUT https://<host>:<port>/file-replace/?resource-name=<file-path>
             "<tag-2>",
             ...
             "<tag-n>"
-        ]
+        ],
+        "md5Checksum": "<md5-base64>"
     },
     "remove": [
         ...
@@ -369,8 +375,8 @@ PUT https://<host>:<port>/file-update/?resource-id=<uid>&resource-name=<file-pat
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -388,7 +394,8 @@ PUT https://<host>:<port>/file-update/?resource-id=<uid>&resource-name=<file-pat
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -409,8 +416,8 @@ POST https://<host>:<port>/file-update-access-owner/?resource-id=<uid>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -428,7 +435,8 @@ POST https://<host>:<port>/file-update-access-owner/?resource-id=<uid>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -461,8 +469,8 @@ POST https://<host>:<port>/file-update-access-mode/?resource-id=<uid>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -480,7 +488,8 @@ POST https://<host>:<port>/file-update-access-mode/?resource-id=<uid>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -498,8 +507,8 @@ POST https://<host>:<port>/file-update-version/?resource-id=<uid>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -517,7 +526,8 @@ POST https://<host>:<port>/file-update-version/?resource-id=<uid>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
@@ -536,8 +546,8 @@ POST https://<host>:<port>/file-update-tags/?resource-id=<uid>
     "id": "<uid>",
     "path": "<file-path>",
     "size": "<bytes>",
-    "created": "<seconds-since-epoch>",
-    "updated": "<seconds-since-epoch>",
+    "created": "<date-time>",
+    "updated": "<date-time>",
     "version": "<version>",
     "access": {
         "mode": {
@@ -555,7 +565,8 @@ POST https://<host>:<port>/file-update-tags/?resource-id=<uid>
         "<tag-2>",
         ...
         "<tag-n>"
-    ]
+    ],
+    "md5Checksum": "<md5-base64>"
 }
 ```
 
