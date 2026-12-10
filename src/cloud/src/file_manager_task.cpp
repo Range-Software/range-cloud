@@ -6,14 +6,16 @@ void FileManagerTask::_init(const FileManagerTask *pFileManagerTask)
     {
         this->id = pFileManagerTask->id;
         this->executor = pFileManagerTask->executor;
+        this->from = pFileManagerTask->from;
         this->action = pFileManagerTask->action;
         this->object = pFileManagerTask->object;
     }
 }
 
-FileManagerTask::FileManagerTask(const RUserInfo &executor, Action action, FileObject *object) :
+FileManagerTask::FileManagerTask(const RUserInfo &executor, const QString &from, Action action, FileObject *object) :
     id(QUuid::createUuid()),
     executor(executor),
+    from(from),
     action(action),
     object(QSharedPointer<FileObject>(object))
 {
@@ -44,6 +46,11 @@ const QUuid &FileManagerTask::getId() const
 const RUserInfo &FileManagerTask::getExecutor() const
 {
     return this->executor;
+}
+
+const QString &FileManagerTask::getFrom() const
+{
+    return this->from;
 }
 
 FileManagerTask::Action FileManagerTask::getAction() const
@@ -94,6 +101,8 @@ QString FileManagerTask::actionToString(const Action &action)
             return QString("Retrieve file");
         case RemoveFile:
             return QString("Remove file");
+        case FileAudit:
+            return QString("File audit");
         default:
             return QString("Unknown");
     }

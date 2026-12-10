@@ -3,10 +3,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QSet>
 
 #include <rbl_error.h>
 #include <rbl_file_tools.h>
 #include <rbl_logger.h>
+#include <rcl_cloud_action.h>
 
 #include "file_manager.h"
 
@@ -52,25 +54,37 @@ int FileManager::perform()
             // thread) is never blocked behind disk I/O.
             this->syncMutex.unlock();
 
-            if (FileManager::isReadOnlyAction(task.getAction()))
+            if (task.getAction() == FileManagerTask::Action::FileAudit)
+            {
+                // Audit queries read the audit log, not the store: they hold
+                // dataLock only briefly so a long query does not block writes.
+                this->readThreadPool.start([this,task]() mutable {
+                    this->executeFileAudit(task);
+                    emit this->requestCompleted(task.getId(),task.getObjectShared());
+                });
+            }
+            else if (FileManager::isReadOnlyAction(task.getAction()))
             {
                 // Reads run concurrently with each other (never with a
                 // write) on the read pool, so a large download or a listing
                 // does not queue behind other reads.
                 this->readThreadPool.start([this,task]() mutable {
+                    FileAuditEvent auditEvent;
                     {
                         QReadLocker dataLocker(&this->dataLock);
-                        this->executeTask(task);
+                        this->executeTask(task,auditEvent);
                     }
+                    this->recordAuditEvent(auditEvent);
                     emit this->requestCompleted(task.getId(),task.getObjectShared());
                 });
             }
             else
             {
                 // Writes run here, one at a time and in submission order.
+                FileAuditEvent auditEvent;
                 {
                     QWriteLocker dataLocker(&this->dataLock);
-                    if (this->executeTask(task))
+                    if (this->executeTask(task,auditEvent))
                     {
                         try
                         {
@@ -88,6 +102,7 @@ int FileManager::perform()
                         }
                     }
                 }
+                this->recordAuditEvent(auditEvent);
                 emit this->requestCompleted(task.getId(),task.getObjectShared());
             }
 
@@ -117,14 +132,23 @@ bool FileManager::isReadOnlyAction(FileManagerTask::Action action)
 {
     return (action == FileManagerTask::Action::ListFiles ||
             action == FileManagerTask::Action::FileInfo ||
-            action == FileManagerTask::Action::RetrieveFile);
+            action == FileManagerTask::Action::RetrieveFile ||
+            action == FileManagerTask::Action::FileAudit);
 }
 
-bool FileManager::executeTask(FileManagerTask &task)
+bool FileManager::executeTask(FileManagerTask &task, FileAuditEvent &auditEvent)
 {
     bool writeIndex = false;
     RError::Type resultErrorType = RError::None;
     QByteArray result;
+    QList<QUuid> replacedFileIds;
+
+    // Capture what is needed for the audit event before the task modifies the
+    // index and replaces the object content with the result.
+    const QUuid fileId = task.getObject()->getInfo().getId();
+    const qint64 payloadSize = task.getObject()->getContent().size();
+    const bool existedBefore = !fileId.isNull() && this->fileIndex.objectExists(fileId);
+    const RFileInfo infoBefore = existedBefore ? this->fileIndex.getObjectInfo(fileId) : task.getObject()->getInfo();
 
     if (task.getAction() == FileManagerTask::Action::ListFiles)
     {
@@ -143,7 +167,7 @@ bool FileManager::executeTask(FileManagerTask &task)
     }
     else if (task.getAction() == FileManagerTask::Action::ReplaceFile)
     {
-        resultErrorType = this->replaceFile(task.getExecutor(),*task.getObject(),result);
+        resultErrorType = this->replaceFile(task.getExecutor(),*task.getObject(),result,replacedFileIds);
         writeIndex = true;
     }
     else if (task.getAction() == FileManagerTask::Action::UpdateFile)
@@ -193,7 +217,239 @@ bool FileManager::executeTask(FileManagerTask &task)
     task.getObject()->getContent().push_back(result);
     task.getObject()->setErrorType(resultErrorType);
 
+    bool isRead = (task.getAction() == FileManagerTask::Action::ListFiles ||
+                   task.getAction() == FileManagerTask::Action::FileInfo);
+    if (!isRead || this->settings.getAuditIncludeReads())
+    {
+        const RFileInfo fileInfo = (!fileId.isNull() && this->fileIndex.objectExists(fileId)) ? this->fileIndex.getObjectInfo(fileId) : infoBefore;
+
+        auditEvent.setDateTime(QDateTime::currentDateTimeUtc());
+        auditEvent.setAction(FileManager::findAuditActionKey(task.getAction()));
+        auditEvent.setUser(task.getExecutor().getName());
+        if (this->settings.getAuditRecordRemoteAddress())
+        {
+            auditEvent.setFrom(task.getFrom());
+        }
+        auditEvent.setErrorType(resultErrorType);
+        if (!fileId.isNull())
+        {
+            auditEvent.setFileId(fileId);
+            auditEvent.setFileName(fileInfo.getPath());
+            auditEvent.setFileOwner(fileInfo.getAccessRights().getOwner().getUser());
+            if (existedBefore || resultErrorType == RError::None)
+            {
+                auditEvent.setFileVersion(fileInfo.getVersion().toString());
+            }
+        }
+        if (task.getAction() == FileManagerTask::Action::StoreFile ||
+            task.getAction() == FileManagerTask::Action::ReplaceFile ||
+            task.getAction() == FileManagerTask::Action::UpdateFile)
+        {
+            // Bytes received from the client.
+            auditEvent.setSize(payloadSize);
+        }
+        else if (task.getAction() == FileManagerTask::Action::ListFiles)
+        {
+            auditEvent.setSize(0);
+        }
+        else
+        {
+            auditEvent.setSize(fileInfo.getSize());
+        }
+        auditEvent.setReplacedFileIds(replacedFileIds);
+    }
+
     return writeIndex;
+}
+
+void FileManager::recordAuditEvent(const FileAuditEvent &auditEvent)
+{
+    if (auditEvent.isNull())
+    {
+        return;
+    }
+    {
+        QMutexLocker statisticsLocker(&this->statisticsMutex);
+        this->accessStatistics.record(auditEvent);
+    }
+    if (this->auditLog)
+    {
+        this->auditLog->append(auditEvent);
+    }
+}
+
+QString FileManager::findAuditActionKey(FileManagerTask::Action action)
+{
+    switch (action)
+    {
+        case FileManagerTask::ListFiles:             return RCloudAction::Action::ListFiles::key;
+        case FileManagerTask::FileInfo:              return RCloudAction::Action::FileInfo::key;
+        case FileManagerTask::StoreFile:             return RCloudAction::Action::FileUpload::key;
+        case FileManagerTask::ReplaceFile:           return RCloudAction::Action::FileReplace::key;
+        case FileManagerTask::UpdateFile:            return RCloudAction::Action::FileUpdate::key;
+        case FileManagerTask::UpdateFileAccessOwner: return RCloudAction::Action::FileUpdateAccessOwner::key;
+        case FileManagerTask::UpdateFileAccessMode:  return RCloudAction::Action::FileUpdateAccessMode::key;
+        case FileManagerTask::UpdateFileVersion:     return RCloudAction::Action::FileUpdateVersion::key;
+        case FileManagerTask::UpdateFileTags:        return RCloudAction::Action::FileUpdateTags::key;
+        case FileManagerTask::RetrieveFile:          return RCloudAction::Action::FileDownload::key;
+        case FileManagerTask::RemoveFile:            return RCloudAction::Action::FileRemove::key;
+        case FileManagerTask::FileAudit:             return RCloudAction::Action::FileAudit::key;
+        default:                                     return FileManagerTask::actionToString(action);
+    }
+}
+
+bool FileManager::isAuditAdministrator(const RUserInfo &executor)
+{
+    return (executor.isUser(RUserInfo::rootUser) || executor.hasGroup(RUserInfo::rootGroup));
+}
+
+void FileManager::executeFileAudit(FileManagerTask &task)
+{
+    R_LOG_TRACE_IN;
+    const RUserInfo &executor = task.getExecutor();
+    const QString executorName = executor.getName();
+    const bool isAdministrator = FileManager::isAuditAdministrator(executor);
+
+    RLogger::debug("[%s] fileAudit: executor=\"%s\".\n",
+                   this->settings.getName().toUtf8().constData(),
+                   executorName.toUtf8().constData());
+
+    QByteArray output;
+    RError::Type errorType = RError::None;
+
+    try
+    {
+        if (!this->auditLog)
+        {
+            throw RError(RError::InvalidInput,R_ERROR_REF,"File audit is disabled on this server.");
+        }
+
+        QJsonParseError parseError;
+        QJsonObject filterJson;
+        if (!task.getObject()->getContent().isEmpty())
+        {
+            QJsonDocument filterDocument = QJsonDocument::fromJson(task.getObject()->getContent(),&parseError);
+            if (parseError.error != QJsonParseError::NoError || !filterDocument.isObject())
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,"File audit filter must be a Json object.");
+            }
+            filterJson = filterDocument.object();
+        }
+
+        const QUuid fileId = task.getObject()->getInfo().getId();
+        const QString userFilter = task.getObject()->getInfo().getPath();
+        const QString actionFilter = filterJson.value("action").toString();
+
+        FileAuditLog::Filter filter;
+        if (filterJson.contains("from"))
+        {
+            filter.from = QDateTime::fromString(filterJson.value("from").toString(),Qt::ISODateWithMs);
+            if (!filter.from.isValid())
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,"Invalid \"from\" date-time \"%s\" (expected ISO 8601).",filterJson.value("from").toString().toUtf8().constData());
+            }
+        }
+        if (filterJson.contains("to"))
+        {
+            filter.to = QDateTime::fromString(filterJson.value("to").toString(),Qt::ISODateWithMs);
+            if (!filter.to.isValid())
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,"Invalid \"to\" date-time \"%s\" (expected ISO 8601).",filterJson.value("to").toString().toUtf8().constData());
+            }
+        }
+        if (filterJson.contains("limit"))
+        {
+            filter.limit = filterJson.value("limit").toInteger(filter.limit);
+        }
+
+        // Files currently owned by the executor: their whole history is visible
+        // to the owner, also events recorded before an ownership change.
+        QSet<QUuid> ownedFileIds;
+        if (!isAdministrator)
+        {
+            QReadLocker dataLocker(&this->dataLock);
+            const QList<RFileInfo> ownedFiles = this->fileIndex.listUserObjects(
+                [&](const RFileInfo &fileInfo)
+                {
+                    return executor.isUser(fileInfo.getAccessRights().getOwner().getUser());
+                }
+            );
+            for (const RFileInfo &fileInfo : ownedFiles)
+            {
+                ownedFileIds.insert(fileInfo.getId());
+            }
+        }
+
+        filter.accept = [&](const FileAuditEvent &event)
+        {
+            if (!fileId.isNull() && event.getFileId() != fileId)
+            {
+                return false;
+            }
+            if (!userFilter.isEmpty() && event.getUser() != userFilter)
+            {
+                return false;
+            }
+            if (!actionFilter.isEmpty() && event.getAction() != actionFilter)
+            {
+                return false;
+            }
+            if (isAdministrator)
+            {
+                return true;
+            }
+            return (event.getUser() == executorName ||
+                    event.getFileOwner() == executorName ||
+                    ownedFileIds.contains(event.getFileId()));
+        };
+
+        bool truncated = false;
+        const QList<FileAuditEvent> events = this->auditLog->query(filter,truncated);
+
+        QJsonArray jEvents;
+        for (const FileAuditEvent &event : events)
+        {
+            QJsonObject jEvent = event.toJson();
+            // Requestor addresses of other users are visible only to administrators.
+            if (!isAdministrator && event.getUser() != executorName)
+            {
+                jEvent.remove("from");
+            }
+            jEvents.append(jEvent);
+        }
+
+        QJsonObject jOutput;
+        jOutput["events"] = jEvents;
+        jOutput["truncated"] = truncated;
+
+        if (!fileId.isNull() && (isAdministrator || ownedFileIds.contains(fileId)))
+        {
+            FileAccessStatistics::FileCounters fileCounters;
+            bool found = false;
+            {
+                QMutexLocker statisticsLocker(&this->statisticsMutex);
+                found = this->accessStatistics.findFile(fileId,fileCounters);
+            }
+            if (found)
+            {
+                jOutput["summary"] = fileCounters.toJson(fileId);
+            }
+        }
+
+        output = QJsonDocument(jOutput).toJson();
+    }
+    catch (const RError &error)
+    {
+        RLogger::error("[%s] %s\n",
+                       this->settings.getName().toUtf8().constData(),
+                       error.getMessage().toUtf8().constData());
+        output = error.getMessage().toUtf8();
+        errorType = error.getType();
+    }
+
+    task.getObject()->getContent() = output;
+    task.getObject()->setErrorType(errorType);
+    R_LOG_TRACE_OUT;
 }
 
 void FileManager::recordStatisticsValue(const QString &key, double value)
@@ -227,59 +483,64 @@ void FileManager::stop()
     R_LOG_TRACE_OUT;
 }
 
-QUuid FileManager::requestListFiles(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestListFiles(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::ListFiles,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::ListFiles,object));
 }
 
-QUuid FileManager::requestFileInfo(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestFileInfo(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::FileInfo,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::FileInfo,object));
 }
 
-QUuid FileManager::requestStoreFile(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestStoreFile(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::StoreFile,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::StoreFile,object));
 }
 
-QUuid FileManager::requestReplaceFile(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestReplaceFile(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::ReplaceFile,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::ReplaceFile,object));
 }
 
-QUuid FileManager::requestUpdateFile(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestUpdateFile(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::UpdateFile,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::UpdateFile,object));
 }
 
-QUuid FileManager::requestUpdateFileAccessOwner(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestUpdateFileAccessOwner(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::UpdateFileAccessOwner,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::UpdateFileAccessOwner,object));
 }
 
-QUuid FileManager::requestUpdateFileAccessMode(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestUpdateFileAccessMode(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::UpdateFileAccessMode,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::UpdateFileAccessMode,object));
 }
 
-QUuid FileManager::requestUpdateFileVersion(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestUpdateFileVersion(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::UpdateFileVersion,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::UpdateFileVersion,object));
 }
 
-QUuid FileManager::requestUpdateFileTags(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestUpdateFileTags(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::UpdateFileTags,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::UpdateFileTags,object));
 }
 
-QUuid FileManager::requestRetrieveFile(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestRetrieveFile(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::RetrieveFile,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::RetrieveFile,object));
 }
 
-QUuid FileManager::requestRemoveFile(const RUserInfo &executor, FileObject *object)
+QUuid FileManager::requestRemoveFile(const RUserInfo &executor, FileObject *object, const QString &from)
 {
-    return this->enqueueTask(FileManagerTask(executor,FileManagerTask::RemoveFile,object));
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::RemoveFile,object));
+}
+
+QUuid FileManager::requestFileAudit(const RUserInfo &executor, FileObject *object, const QString &from)
+{
+    return this->enqueueTask(FileManagerTask(executor,from,FileManagerTask::FileAudit,object));
 }
 
 QJsonObject FileManager::getStatisticsJson() const
@@ -294,6 +555,11 @@ QJsonObject FileManager::getStatisticsJson() const
         RLogger::debug("[%s] File service is busy, returning last statistics snapshot\n",this->settings.getName().toUtf8().constData());
         QJsonObject jObject = this->lastStatisticsJson;
         jObject["stale"] = true;
+        {
+            // Access counters do not depend on dataLock and are always current.
+            QMutexLocker statisticsLocker(&this->statisticsMutex);
+            jObject["access"] = this->accessStatistics.toJson(FileManager::statisticsMaxFiles);
+        }
         return jObject;
     }
 
@@ -301,6 +567,7 @@ QJsonObject FileManager::getStatisticsJson() const
     {
         QMutexLocker statisticsLocker(&this->statisticsMutex);
         jObject = this->statistics.toJson();
+        jObject["access"] = this->accessStatistics.toJson(FileManager::statisticsMaxFiles);
     }
     jObject["index"] = this->fileIndex.getStatisticsJson();
     this->dataLock.unlock();
@@ -347,6 +614,35 @@ void FileManager::initialize()
                        this->settings.getName().toUtf8().constData(),
                        this->indexFileName.toUtf8().constData(),
                        error.getMessage().toUtf8().constData());
+    }
+
+    if (this->settings.getAuditEnabled())
+    {
+        RLogger::info("[%s] Audit log directory: \"%s\" (retention: %d days).\n",
+                      this->settings.getName().toUtf8().constData(),
+                      this->settings.getAuditDirectory().toUtf8().constData(),
+                      this->settings.getAuditRetentionDays());
+        this->auditLog.reset(new FileAuditLog(this->settings.getAuditDirectory(),this->settings.getAuditRetentionDays()));
+        this->auditLog->prune();
+
+        // Rebuild access counters from retained events.
+        qsizetype nEvents = 0;
+        this->auditLog->replay([this,&nEvents](const FileAuditEvent &event)
+        {
+            this->accessStatistics.record(event);
+            nEvents++;
+        });
+        this->accessStatistics.retainFiles([this](const QUuid &id)
+        {
+            return this->fileIndex.objectExists(id);
+        });
+        RLogger::info("[%s] Access statistics rebuilt from %lld audit events.\n",
+                      this->settings.getName().toUtf8().constData(),
+                      qlonglong(nEvents));
+    }
+    else
+    {
+        RLogger::info("[%s] Audit log is disabled.\n",this->settings.getName().toUtf8().constData());
     }
     R_LOG_TRACE_OUT;
 }
@@ -528,7 +824,7 @@ RError::Type FileManager::storeFile(const RUserInfo &executor, const FileObject 
     R_LOG_TRACE_RETURN(RError::None);
 }
 
-RError::Type FileManager::replaceFile(const RUserInfo &executor, const FileObject &object, QByteArray &output)
+RError::Type FileManager::replaceFile(const RUserInfo &executor, const FileObject &object, QByteArray &output, QList<QUuid> &replacedFileIds)
 {
     R_LOG_TRACE_IN;
     RLogger::debug("[%s] replaceFile: executor=\"%s\", storePath=\"%s\".\n",
@@ -570,6 +866,10 @@ RError::Type FileManager::replaceFile(const RUserInfo &executor, const FileObjec
         {
             jsonRemoveFile["error"] = QString(removeFileOutput);
             errorType = removeErrorType;
+        }
+        else
+        {
+            replacedFileIds.append(fileInfo.getId());
         }
         jsonRemoveFileArray.append(jsonRemoveFile);
     }

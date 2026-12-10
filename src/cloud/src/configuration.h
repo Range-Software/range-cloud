@@ -21,6 +21,7 @@ class Configuration
         static const QString variableDirectoryBase;
         static const QString processesDirectoryBase;
         static const QString reportsDirectoryBase;
+        static const QString fileAuditDirectoryBase;
 
         static const QString configurationFileBase;
         static const QString actionsFileBase;
@@ -60,6 +61,12 @@ class Configuration
         QString fileStore;
         qint64 fileStoreMaxSize;
         qint64 fileStoreMaxFileSize;
+
+        bool fileAuditEnabled;
+        QString fileAuditDirectory;
+        int fileAuditRetentionDays;
+        bool fileAuditRecordRemoteAddress;
+        bool fileAuditIncludeReads;
 
         qint64 maxReportLength;
         qint64 maxCommentLength;
@@ -138,6 +145,21 @@ class Configuration
 
         qint64 getFileStoreMaxFileSize() const;
         void setFileStoreMaxFileSize(qint64 fileStoreMaxFileSize);
+
+        bool getFileAuditEnabled() const;
+        void setFileAuditEnabled(bool fileAuditEnabled);
+
+        const QString &getFileAuditDirectory() const;
+        void setFileAuditDirectory(const QString &fileAuditDirectory);
+
+        int getFileAuditRetentionDays() const;
+        void setFileAuditRetentionDays(int fileAuditRetentionDays);
+
+        bool getFileAuditRecordRemoteAddress() const;
+        void setFileAuditRecordRemoteAddress(bool fileAuditRecordRemoteAddress);
+
+        bool getFileAuditIncludeReads() const;
+        void setFileAuditIncludeReads(bool fileAuditIncludeReads);
 
         qint64 getMaxReportLength() const;
         void setMaxReportLength(qint64 maxReportLength);
@@ -228,6 +250,9 @@ class Configuration
         //! Convert Json array of strings to string list. Throws RError if any value is not a string.
         static QStringList stringListFromJson(const QJsonArray &jsonArray, const QString &key);
 
+        //! Read boolean value stored either as Json bool or as "true"/"false" string.
+        static bool boolFromJson(const QJsonValue &value, bool defaultValue);
+
         //! Read from file.
         void readFile(const QString fileName);
 
@@ -295,6 +320,12 @@ class Configuration
 
         //! Get default maximum file size in file store.
         static qint64 getDefaultFileStoreMaxFileSize();
+
+        //! Return default file audit log directory.
+        static QString getDefaultFileAuditDirectoryPath(const QString &cloudDirectoryPath = Configuration::getDefaultCloudDirectoryPath());
+
+        //! Return default number of days file audit log files are kept.
+        static int getDefaultFileAuditRetentionDays();
 
         //! Get maximum report length.
         static qint64 getDefaultMaxReportLength();

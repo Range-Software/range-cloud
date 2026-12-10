@@ -27,6 +27,7 @@ const QString Configuration::logDirectoryBase = "log";
 const QString Configuration::variableDirectoryBase = "var";
 const QString Configuration::processesDirectoryBase = "processes";
 const QString Configuration::reportsDirectoryBase = "reports";
+const QString Configuration::fileAuditDirectoryBase = "file-audit";
 
 const QString Configuration::configurationFileBase = "configuration.json";
 const QString Configuration::actionsFileBase = "actions.json";
@@ -58,6 +59,11 @@ void Configuration::_init(const Configuration *pConfiguration)
         this->fileStore = pConfiguration->fileStore;
         this->fileStoreMaxSize = pConfiguration->fileStoreMaxSize;
         this->fileStoreMaxFileSize = pConfiguration->fileStoreMaxFileSize;
+        this->fileAuditEnabled = pConfiguration->fileAuditEnabled;
+        this->fileAuditDirectory = pConfiguration->fileAuditDirectory;
+        this->fileAuditRetentionDays = pConfiguration->fileAuditRetentionDays;
+        this->fileAuditRecordRemoteAddress = pConfiguration->fileAuditRecordRemoteAddress;
+        this->fileAuditIncludeReads = pConfiguration->fileAuditIncludeReads;
         this->maxReportLength = pConfiguration->maxReportLength;
         this->maxCommentLength = pConfiguration->maxCommentLength;
         this->senderEmailAddress = pConfiguration->senderEmailAddress;
@@ -88,6 +94,11 @@ Configuration::Configuration(const QString &cloudDirectory)
     , fileStore{Configuration::getDefaultFileStorePath(this->cloudDirectory)}
     , fileStoreMaxSize{Configuration::getDefaultFileStoreMaxSize()}
     , fileStoreMaxFileSize{Configuration::getDefaultFileStoreMaxFileSize()}
+    , fileAuditEnabled{true}
+    , fileAuditDirectory{Configuration::getDefaultFileAuditDirectoryPath(this->cloudDirectory)}
+    , fileAuditRetentionDays{Configuration::getDefaultFileAuditRetentionDays()}
+    , fileAuditRecordRemoteAddress{true}
+    , fileAuditIncludeReads{false}
     , maxReportLength{Configuration::getDefaultMaxReportLength()}
     , maxCommentLength{Configuration::getDefaultMaxCommentLength()}
     , senderEmailAddress{Configuration::getDefaultSenderEmailAddress()}
@@ -290,6 +301,56 @@ qint64 Configuration::getFileStoreMaxFileSize() const
 void Configuration::setFileStoreMaxFileSize(qint64 fileStoreMaxFileSize)
 {
     this->fileStoreMaxFileSize = fileStoreMaxFileSize;
+}
+
+bool Configuration::getFileAuditEnabled() const
+{
+    return this->fileAuditEnabled;
+}
+
+void Configuration::setFileAuditEnabled(bool fileAuditEnabled)
+{
+    this->fileAuditEnabled = fileAuditEnabled;
+}
+
+const QString &Configuration::getFileAuditDirectory() const
+{
+    return this->fileAuditDirectory;
+}
+
+void Configuration::setFileAuditDirectory(const QString &fileAuditDirectory)
+{
+    this->fileAuditDirectory = fileAuditDirectory;
+}
+
+int Configuration::getFileAuditRetentionDays() const
+{
+    return this->fileAuditRetentionDays;
+}
+
+void Configuration::setFileAuditRetentionDays(int fileAuditRetentionDays)
+{
+    this->fileAuditRetentionDays = fileAuditRetentionDays;
+}
+
+bool Configuration::getFileAuditRecordRemoteAddress() const
+{
+    return this->fileAuditRecordRemoteAddress;
+}
+
+void Configuration::setFileAuditRecordRemoteAddress(bool fileAuditRecordRemoteAddress)
+{
+    this->fileAuditRecordRemoteAddress = fileAuditRecordRemoteAddress;
+}
+
+bool Configuration::getFileAuditIncludeReads() const
+{
+    return this->fileAuditIncludeReads;
+}
+
+void Configuration::setFileAuditIncludeReads(bool fileAuditIncludeReads)
+{
+    this->fileAuditIncludeReads = fileAuditIncludeReads;
 }
 
 qint64 Configuration::getMaxReportLength() const
@@ -546,6 +607,17 @@ void Configuration::fromJson(const QJsonObject &json)
     {
         this->fileStoreMaxFileSize = v.toString().toLongLong();
     }
+    this->fileAuditEnabled = Configuration::boolFromJson(json["fileAuditEnabled"],this->fileAuditEnabled);
+    if (const QJsonValue &v = json["fileAuditDirectory"]; v.isString())
+    {
+        this->fileAuditDirectory = v.toString();
+    }
+    if (const QJsonValue &v = json["fileAuditRetentionDays"]; v.isString())
+    {
+        this->fileAuditRetentionDays = v.toString().toInt();
+    }
+    this->fileAuditRecordRemoteAddress = Configuration::boolFromJson(json["fileAuditRecordRemoteAddress"],this->fileAuditRecordRemoteAddress);
+    this->fileAuditIncludeReads = Configuration::boolFromJson(json["fileAuditIncludeReads"],this->fileAuditIncludeReads);
     if (const QJsonValue &v = json["maxReportLength"]; v.isString())
     {
         this->maxReportLength = v.toString().toLongLong();
@@ -610,6 +682,11 @@ QJsonObject Configuration::toJson() const
     json["fileStore"] = this->fileStore;
     json["fileStoreMaxSize"] = QString::number(this->fileStoreMaxSize);
     json["fileStoreMaxFileSize"] = QString::number(this->fileStoreMaxFileSize);
+    json["fileAuditEnabled"] = this->fileAuditEnabled ? QString("true") : QString("false");
+    json["fileAuditDirectory"] = this->fileAuditDirectory;
+    json["fileAuditRetentionDays"] = QString::number(this->fileAuditRetentionDays);
+    json["fileAuditRecordRemoteAddress"] = this->fileAuditRecordRemoteAddress ? QString("true") : QString("false");
+    json["fileAuditIncludeReads"] = this->fileAuditIncludeReads ? QString("true") : QString("false");
     json["maxReportLength"] = QString::number(this->maxReportLength);
     json["maxCommentLength"] = QString::number(this->maxCommentLength);
     json["senderEmailAddress"] = this->senderEmailAddress;
@@ -622,6 +699,27 @@ QJsonObject Configuration::toJson() const
     json["aiRemoteFileStoreSize"] = QString::number(this->aiRemoteFileStoreSize);
 
     return json;
+}
+
+bool Configuration::boolFromJson(const QJsonValue &value, bool defaultValue)
+{
+    if (value.isBool())
+    {
+        return value.toBool();
+    }
+    if (value.isString())
+    {
+        const QString string = value.toString().trimmed().toLower();
+        if (string == "true" || string == "1" || string == "yes")
+        {
+            return true;
+        }
+        if (string == "false" || string == "0" || string == "no")
+        {
+            return false;
+        }
+    }
+    return defaultValue;
 }
 
 QStringList Configuration::stringListFromJson(const QJsonArray &jsonArray, const QString &key)
@@ -793,6 +891,16 @@ qint64 Configuration::getDefaultFileStoreMaxSize()
 qint64 Configuration::getDefaultFileStoreMaxFileSize()
 {
     return -1;
+}
+
+QString Configuration::getDefaultFileAuditDirectoryPath(const QString &cloudDirectoryPath)
+{
+    return Configuration::buildPath(Configuration::buildLogDirectoryPath(cloudDirectoryPath),Configuration::fileAuditDirectoryBase);
+}
+
+int Configuration::getDefaultFileAuditRetentionDays()
+{
+    return 90;
 }
 
 qint64 Configuration::getDefaultMaxReportLength()

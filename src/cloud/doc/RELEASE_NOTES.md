@@ -1,3 +1,20 @@
+## Version 1.3.0
+
+### Improvements
+
+- File audit: every upload, replace, update, metadata change, download and removal is written to a daily audit log in `log/file-audit/`, including refused and failed attempts. The log records the user, time, client IP address, file id, name, owner, version and size. The new `file-audit` action (`cloud-tool --file-audit`) queries it by file, user, action and time range. `root` sees all events; other users see their own events and all events of files they own. Settings: `fileAuditEnabled`, `fileAuditDirectory`, `fileAuditRetentionDays` (default 90), `fileAuditRecordRemoteAddress` and `fileAuditIncludeReads`
+- `statistics` reports per-user counters (uploads, downloads, updates, removals, denied and failed requests, bytes in and out, last activity) and the 10 most downloaded files with their downloaders. The counters are rebuilt from the audit log at start-up
+
+### Upgrade Notes
+
+- The `file-audit` action is added to `actions.json` on first start, executable by the `users` group. The audit log contains user names and IP addresses; set `fileAuditRecordRemoteAddress` to `"false"` if IP addresses must not be stored
+
+### Submodules
+
+- range-cloud-lib @ v1.5.0
+
+---
+
 ## Version 1.2.1
 
 ### Improvements

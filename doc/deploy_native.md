@@ -101,6 +101,32 @@ cloud_tool.sh --ip-filter-update --json-content='{"blacklist": ["203.0.113.0/24"
 
 Only the keys given are replaced (`mode`, `whitelist`, `blacklist`); an empty array clears a list. An update that would block the address `cloud-tool` connects from is refused.
 
+### File audit
+
+Every upload, download, update and removal is written to an audit log, including refused and failed attempts. The log records who did it, when, from which IP address, and on which file. These settings in `etc/configuration.json` control it (defaults shown):
+
+```json
+"fileAuditEnabled": "true",
+"fileAuditDirectory": "<cloud-directory>/log/file-audit",
+"fileAuditRetentionDays": "90",
+"fileAuditRecordRemoteAddress": "true",
+"fileAuditIncludeReads": "false"
+```
+
+- `fileAuditEnabled`: `"false"` disables the log and the `file-audit` action. Per-user and per-file counters in `--statistics` are then kept in memory only, from the last start.
+- `fileAuditRetentionDays`: daily log files older than this are removed; `"0"` keeps them forever.
+- `fileAuditRecordRemoteAddress`: `"false"` stops recording client IP addresses.
+- `fileAuditIncludeReads`: `"true"` also records `list-files` and `file-info` requests.
+
+Restart the service after changing these settings. To query the log:
+
+```bash
+cloud_tool.sh --file-audit --resource-id=<file-id>
+cloud_tool.sh --file-audit --resource-name=<user-name> --json-content='{"action": "file-download", "from": "2026-12-01T00:00:00Z", "limit": 50}'
+```
+
+`root` sees every event. Other users see their own events and every event of the files they own, without other users' IP addresses.
+
 ---
 
 ## Step 1: Extract the Package

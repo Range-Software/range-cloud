@@ -354,6 +354,11 @@ void Application::onStarted()
         fileManagerSettings.setFileStore(configuration.getFileStore());
         fileManagerSettings.setMaxStoreSize(configuration.getFileStoreMaxSize());
         fileManagerSettings.setMaxFileSize(configuration.getFileStoreMaxFileSize());
+        fileManagerSettings.setAuditEnabled(configuration.getFileAuditEnabled());
+        fileManagerSettings.setAuditDirectory(configuration.getFileAuditDirectory());
+        fileManagerSettings.setAuditRetentionDays(configuration.getFileAuditRetentionDays());
+        fileManagerSettings.setAuditRecordRemoteAddress(configuration.getFileAuditRecordRemoteAddress());
+        fileManagerSettings.setAuditIncludeReads(configuration.getFileAuditIncludeReads());
 
         this->fileManager = new FileManager(fileManagerSettings,this->userManager);
         QObject::connect(this->fileManager, &FileManager::ready, this, &Application::fileServiceReady);

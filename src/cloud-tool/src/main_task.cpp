@@ -101,6 +101,22 @@ void MainTask::actionFinished(const QSharedPointer<RToolAction> &action)
             }
             break;
         }
+        case RCloudToolAction::FileAudit:
+        {
+            if (!outputFileName.isEmpty())
+            {
+                if (!RFileTools::writeAsciiFile(outputFileName,responseMessage.getBody().constData()))
+                {
+                    RLogger::error("Failed to write action output to file \"%s\".\n", outputFileName.toUtf8().constData());
+                }
+            }
+            else
+            {
+                RLogger::info("File audit:\n");
+                RLogger::info("%s\n",responseMessage.getBody().constData());
+            }
+            break;
+        }
         case RCloudToolAction::FileDownload:
         {
             QString path = responseMessage.getProperties()[RCloudAction::Resource::Name::key];

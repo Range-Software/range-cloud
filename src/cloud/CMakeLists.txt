@@ -8,6 +8,9 @@ qt_add_executable(cloud
     src/ai_query_manager_settings.cpp
     src/application.cpp
     src/configuration.cpp
+    src/file_access_statistics.cpp
+    src/file_audit_event.cpp
+    src/file_audit_log.cpp
     src/file_index.cpp
     src/file_manager.cpp
     src/file_manager_settings.cpp
@@ -37,6 +40,9 @@ qt_add_executable(cloud
     src/ai_query_manager_settings.h
     src/application.h
     src/configuration.h
+    src/file_access_statistics.h
+    src/file_audit_event.h
+    src/file_audit_log.h
     src/file_index.h
     src/file_manager.h
     src/file_manager_settings.h

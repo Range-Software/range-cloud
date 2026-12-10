@@ -73,6 +73,8 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         return;
     }
 
+    const QString requestorAddress = ActionHandler::findRequestorAddress(from).toString();
+
     if (action.getAction() == RCloudAction::Action::Test::key)
     {
         RCloudAction resolvedAction(action);
@@ -84,7 +86,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
     {
         FileObject *fileObject = new FileObject;
 
-        QUuid requestId = this->fileManager->requestListFiles(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestListFiles(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileInfo::key)
@@ -92,7 +94,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         FileObject *fileObject = new FileObject;
         fileObject->getInfo().setId(action.getResourceId());
 
-        QUuid requestId = this->fileManager->requestFileInfo(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestFileInfo(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpload::key)
@@ -118,7 +120,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         fileObject->setContent(action.getData());
 
-        QUuid requestId = this->fileManager->requestStoreFile(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestStoreFile(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileReplace::key)
@@ -144,7 +146,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         fileObject->setContent(action.getData());
 
-        QUuid requestId = this->fileManager->requestReplaceFile(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestReplaceFile(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpdate::key)
@@ -155,7 +157,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         fileObject->setContent(action.getData());
 
-        QUuid requestId = this->fileManager->requestUpdateFile(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestUpdateFile(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpdateAccessOwner::key)
@@ -195,7 +197,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
             return;
         }
 
-        QUuid requestId = this->fileManager->requestUpdateFileAccessOwner(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestUpdateFileAccessOwner(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpdateAccessMode::key)
@@ -207,7 +209,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         accessRights.setMode(RAccessMode::fromJson(QJsonDocument::fromJson(action.getData()).object()));
         fileObject->getInfo().setAccessRights(accessRights);
 
-        QUuid requestId = this->fileManager->requestUpdateFileAccessMode(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestUpdateFileAccessMode(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpdateVersion::key)
@@ -217,7 +219,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         fileObject->getInfo().setVersion(RVersion(QString(action.getData())));
 
-        QUuid requestId = this->fileManager->requestUpdateFileVersion(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestUpdateFileVersion(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileUpdateTags::key)
@@ -227,7 +229,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         fileObject->getInfo().setTags(QString(action.getData()).split(','));
 
-        QUuid requestId = this->fileManager->requestUpdateFileTags(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestUpdateFileTags(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
 
     }
@@ -236,7 +238,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         FileObject *fileObject = new FileObject;
         fileObject->getInfo().setId(action.getResourceId());
 
-        QUuid requestId = this->fileManager->requestRetrieveFile(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestRetrieveFile(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::FileRemove::key)
@@ -244,7 +246,19 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         FileObject *fileObject = new FileObject;
         fileObject->getInfo().setId(action.getResourceId());
 
-        QUuid requestId = this->fileManager->requestRemoveFile(executorInfo,fileObject);
+        QUuid requestId = this->fileManager->requestRemoveFile(executorInfo,fileObject,requestorAddress);
+        this->fileRequests.insert(requestId,action.getId());
+    }
+    else if (action.getAction() == RCloudAction::Action::FileAudit::key)
+    {
+        // Filter: resource-id = file id, resource-name = user name, body = Json
+        // with optional "from", "to", "action" and "limit".
+        FileObject *fileObject = new FileObject;
+        fileObject->getInfo().setId(action.getResourceId());
+        fileObject->getInfo().setPath(action.getResourceName());
+        fileObject->setContent(action.getData());
+
+        QUuid requestId = this->fileManager->requestFileAudit(executorInfo,fileObject,requestorAddress);
         this->fileRequests.insert(requestId,action.getId());
     }
     else if (action.getAction() == RCloudAction::Action::Stop::key)

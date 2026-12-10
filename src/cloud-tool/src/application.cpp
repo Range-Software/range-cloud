@@ -328,6 +328,34 @@ void Application::onStarted()
             this->toolInput.addAction(RCloudToolAction::requestFileRemove(this->httpClient, id, authUser, authToken));
         }
 
+        if (argumentsParser.isSet(RCloudAction::Action::FileAudit::key))
+        {
+            // All filters are optional.
+            QUuid fileId;
+            if (argumentsParser.isSet(RCloudAction::Resource::Id::key))
+            {
+                fileId = argumentsParser.getValue(RCloudAction::Resource::Id::key).toUuid();
+            }
+            QString userName;
+            if (argumentsParser.isSet(RCloudAction::Resource::Name::key))
+            {
+                userName = argumentsParser.getValue(RCloudAction::Resource::Name::key).toString();
+            }
+            QJsonObject filterJson;
+            if (argumentsParser.isSet("json-content"))
+            {
+                QJsonParseError parseError;
+                QJsonDocument filterDocument(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8(),&parseError));
+                if (parseError.error != QJsonParseError::NoError || !filterDocument.isObject())
+                {
+                    throw RError(RError::InvalidInput,R_ERROR_REF,
+                                 "Option \"--json-content\" must be a Json object, for example {\"from\": \"2026-12-01T00:00:00Z\", \"action\": \"file-download\", \"limit\": 50}.");
+                }
+                filterJson = filterDocument.object();
+            }
+            this->toolInput.addAction(RCloudToolAction::requestFileAudit(this->httpClient, fileId, userName, filterJson, authUser, authToken));
+        }
+
         if (argumentsParser.isSet(RCloudAction::Action::Stop::key))
         {
             this->toolInput.addAction(RCloudToolAction::requestStop(this->httpClient, authUser, authToken));

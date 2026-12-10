@@ -9,6 +9,11 @@ void FileManagerSettings::_init(const FileManagerSettings *pFileManagerSettings)
         this->maxStoreSize = pFileManagerSettings->maxStoreSize;
         this->maxFileSize = pFileManagerSettings->maxFileSize;
         this->maxReadThreads = pFileManagerSettings->maxReadThreads;
+        this->auditEnabled = pFileManagerSettings->auditEnabled;
+        this->auditDirectory = pFileManagerSettings->auditDirectory;
+        this->auditRetentionDays = pFileManagerSettings->auditRetentionDays;
+        this->auditRecordRemoteAddress = pFileManagerSettings->auditRecordRemoteAddress;
+        this->auditIncludeReads = pFileManagerSettings->auditIncludeReads;
     }
 }
 
@@ -16,6 +21,10 @@ FileManagerSettings::FileManagerSettings()
     : maxStoreSize(-1)
     , maxFileSize(-1)
     , maxReadThreads(4)
+    , auditEnabled(true)
+    , auditRetentionDays(90)
+    , auditRecordRemoteAddress(true)
+    , auditIncludeReads(false)
 {
     this->_init();
     this->name = "FileService";
@@ -71,4 +80,54 @@ int FileManagerSettings::getMaxReadThreads() const
 void FileManagerSettings::setMaxReadThreads(int maxReadThreads)
 {
     this->maxReadThreads = qMax(1,maxReadThreads);
+}
+
+bool FileManagerSettings::getAuditEnabled() const
+{
+    return this->auditEnabled;
+}
+
+void FileManagerSettings::setAuditEnabled(bool auditEnabled)
+{
+    this->auditEnabled = auditEnabled;
+}
+
+const QString &FileManagerSettings::getAuditDirectory() const
+{
+    return this->auditDirectory;
+}
+
+void FileManagerSettings::setAuditDirectory(const QString &auditDirectory)
+{
+    this->auditDirectory = auditDirectory;
+}
+
+int FileManagerSettings::getAuditRetentionDays() const
+{
+    return this->auditRetentionDays;
+}
+
+void FileManagerSettings::setAuditRetentionDays(int auditRetentionDays)
+{
+    this->auditRetentionDays = auditRetentionDays;
+}
+
+bool FileManagerSettings::getAuditRecordRemoteAddress() const
+{
+    return this->auditRecordRemoteAddress;
+}
+
+void FileManagerSettings::setAuditRecordRemoteAddress(bool auditRecordRemoteAddress)
+{
+    this->auditRecordRemoteAddress = auditRecordRemoteAddress;
+}
+
+bool FileManagerSettings::getAuditIncludeReads() const
+{
+    return this->auditIncludeReads;
+}
+
+void FileManagerSettings::setAuditIncludeReads(bool auditIncludeReads)
+{
+    this->auditIncludeReads = auditIncludeReads;
 }

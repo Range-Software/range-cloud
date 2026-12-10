@@ -32,6 +32,7 @@ class FileManagerTask
             UpdateFileTags,
             RetrieveFile,
             RemoveFile,
+            FileAudit,
             NTypes
         };
 
@@ -39,13 +40,15 @@ class FileManagerTask
 
         QUuid id;
         RUserInfo executor;
+        //! Requestor address (may be empty).
+        QString from;
         Action action;
         QSharedPointer<FileObject> object;
 
     public:
 
         //! Constructor.
-        explicit FileManagerTask(const RUserInfo &executor, Action action, FileObject *object);
+        explicit FileManagerTask(const RUserInfo &executor, const QString &from, Action action, FileObject *object);
 
         //! Copy constructor.
         FileManagerTask(const FileManagerTask &fileManagerTask);
@@ -61,6 +64,9 @@ class FileManagerTask
 
         //! Get executor.
         const RUserInfo &getExecutor() const;
+
+        //! Get requestor address.
+        const QString &getFrom() const;
 
         //! Get action.
         Action getAction() const;

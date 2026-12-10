@@ -23,6 +23,7 @@
   * [Update file tags on the cloud server](#update-file-tags-on-the-cloud-server)
   * [Download file from the cloud server](#download-file-from-the-cloud-server)
   * [Remove file from the cloud server](#remove-file-from-the-cloud-server)
+  * [File audit](#file-audit)
 * [Process](#process)
   * [Start a cloud server process](#start-a-cloud-server-process)
 * [Process management](#process-management)
@@ -143,6 +144,42 @@ GET https://<host>:<port>/statistics/
                 },
                 "size": 0
             },
+            "access": {
+                "mostDownloadedFiles": [
+                    {
+                        "id": "<uid>",
+                        "fileName": "<file-path>",
+                        "fileOwner": "<user-name>",
+                        "downloads": 3,
+                        "downloaders": ["<user-name>", ...],
+                        "updates": 1,
+                        "metadataUpdates": 1,
+                        "denied": 1,
+                        "uploadedBy": "<user-name>",
+                        "uploadedAt": "<date-time>",
+                        "lastDownloadedBy": "<user-name>",
+                        "lastDownloadedAt": "<date-time>",
+                        "lastUpdatedBy": "<user-name>",
+                        "lastUpdatedAt": "<date-time>"
+                    },
+                    ...
+                ],
+                "users": {
+                    "<user-name>": {
+                        "uploads": 1,
+                        "downloads": 2,
+                        "updates": 1,
+                        "metadataUpdates": 0,
+                        "removes": 0,
+                        "denied": 1,
+                        "failed": 0,
+                        "bytesIn": 26,
+                        "bytesOut": 18,
+                        "lastActivity": "<date-time>"
+                    },
+                    ...
+                }
+            },
             "name": "FileService"
         },
         {
@@ -168,6 +205,8 @@ GET https://<host>:<port>/statistics/
 }
 
 ```
+
+`access` holds counters per user and the 10 most downloaded files. Counters are rebuilt from the [file audit](#file-audit) log when the server starts, so they cover the audit retention period (90 days by default). Only files still in the store are listed. `uploads` includes `file-replace`, `updates` counts content updates (`file-update`) and `metadataUpdates` counts owner, mode, version and tag changes. Refused requests count as `denied` and other errors as `failed`, not as successful operations.
 
 ### Stop the cloud server
 ```
@@ -638,6 +677,83 @@ GET https://<host>:<port>/file-remove/?resource-id=<uid>
 ```
 <uid>
 ```
+
+### File audit
+Show who uploaded, downloaded, updated or removed files, newest first.
+```
+POST https://<host>:<port>/file-audit/?resource-id=<uid>&resource-name=<user-name>
+```
+Both query parameters are optional: `resource-id` returns only events of that file and `resource-name` returns only events executed by that user.
+
+**Body (optional):**
+```
+{
+    "from": "<date-time>",
+    "to": "<date-time>",
+    "action": "<action-name>",
+    "limit": 100
+}
+```
+* `from`, `to` – ISO 8601 date-time limits, for example `2026-12-01T00:00:00Z`
+* `action` – only events of this action, for example `file-download`
+* `limit` – maximum number of events (default 100, maximum 10000)
+
+**Response:**
+```
+{
+    "events": [
+        {
+            "time": "<date-time>",
+            "action": "file-download",
+            "user": "<user-name>",
+            "from": "<ip-address>",
+            "fileId": "<uid>",
+            "fileName": "<file-path>",
+            "fileOwner": "<user-name>",
+            "fileVersion": "<version>",
+            "size": 17,
+            "result": "success",
+            "errorType": 0
+        },
+        {
+            "time": "<date-time>",
+            "action": "file-replace",
+            ...
+            "replacedFileIds": ["<uid>", ...],
+            "result": "success",
+            "errorType": 0
+        },
+        {
+            "time": "<date-time>",
+            "action": "file-update",
+            ...
+            "result": "denied",
+            "errorType": 15,
+            "error": "Unauthorized."
+        },
+        ...
+    ],
+    "truncated": false,
+    "summary": {
+        <per-file counters, see "mostDownloadedFiles" in statistics>
+    }
+}
+```
+* `result` – `success`, `denied` (not authorized) or `failed` (any other error)
+* `size` – bytes received for `file-upload`, `file-replace` and `file-update`; file size for other actions
+* `from` – requestor IP address; missing if address recording is disabled
+* `truncated` – `true` if more events matched than `limit`
+* `summary` – only when `resource-id` is given and the file is still in the store
+
+Every file store action is recorded: uploads, replaces, updates, access owner, access mode, version and tag changes, downloads and removals. This includes refused and failed attempts. `list-files` and `file-info` are recorded only if `fileAuditIncludeReads` is enabled. Downloads made by the AI query service on behalf of a user are recorded under that user, with no address.
+
+What a user sees:
+* `root` (or any member of the `root` group) – all events
+* any other user – their own events, plus every event of the files they own (also events recorded before they became the owner). For events of other users, `from` is removed
+
+By default the action can be executed by the `users` group.
+
+_NOTE: The audit log is stored in `log/file-audit/file-audit-<YYYY-MM-DD>.log` (one Json object per line, one file per UTC day) in the cloud directory. Files older than `fileAuditRetentionDays` are removed. See [configuration](deploy_native.md#file-audit) to change the directory or retention, or to disable auditing._
 
 ---
 
