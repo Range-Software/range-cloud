@@ -4,14 +4,31 @@
 
 - File audit: every upload, replace, update, metadata change, download and removal is written to a daily audit log in `log/file-audit/`, including refused and failed attempts. The log records the user, time, client IP address, file id, name, owner, version and size. The new `file-audit` action (`cloud-tool --file-audit`) queries it by file, user, action and time range. `root` sees all events; other users see their own events and all events of files they own. Settings: `fileAuditEnabled`, `fileAuditDirectory`, `fileAuditRetentionDays` (default 90), `fileAuditRecordRemoteAddress` and `fileAuditIncludeReads`
 - `statistics` reports per-user counters (uploads, downloads, updates, removals, denied and failed requests, bytes in and out, last activity) and the 10 most downloaded files with their downloaders. The counters are rebuilt from the audit log at start-up
+- Revoked client certificates are refused. The private port reads the Range CA database (`<rangeCaDirectory>/intermediateCA/index.txt`) and answers requests made with a revoked certificate with `403 Forbidden`. The database is re-read when it changes, so `range_ca.sh revoke` takes effect immediately, without a restart or a new CRL. Previously revocation had no effect until the certificate expired
+- `cloud_setup.sh` issues the server certificate with subject alternative names: the common name and `127.0.0.1`, so local clients connecting to `127.0.0.1` (the `cloud-tool` default) pass host name verification
+- Range CA 1.1.0: single `range_ca.sh` entry point, certificate listing, intermediate CA renewal, optional encrypted root key, random serial numbers and current certificate profiles. See `range-ca/doc/RELEASE_NOTES.md`
+
+### Bug Fixes
+
+- `cloud_setup.sh` treated any existing `--range-ca` directory as an existing CA (true for the default, the packaged `range-ca` directory) and then failed to sign certificates; for a new path it called `ca_setup.sh` from the directory that did not exist yet. It now checks for an actual CA and runs setup from the packaged scripts
+- Several clients requesting certificates at the same time (`process-csr`) could corrupt the CA database or get duplicate serial numbers. Range CA now locks the CA while signing
+
+#### Security
+
+- `process-csr` read the common name of a CSR with a pattern that stopped at the first unexpected character, so a user could get a certificate whose common name differed from the one that was authorized (e.g. `alice evil` for user `alice`). A CSR must now contain exactly one common name, which is compared whole; Range CA also rejects names with characters other than letters, digits, `@`, `.`, `_` and `-`
 
 ### Upgrade Notes
 
 - The `file-audit` action is added to `actions.json` on first start, executable by the `users` group. The audit log contains user names and IP addresses; set `fileAuditRecordRemoteAddress` to `"false"` if IP addresses must not be stored
+- Range CA scripts are copied into the CA directory when it is set up, and `cloud_update_software.sh` does not update them. Copy the packaged `range-ca/scripts/*.sh` (including the new `lib.sh`) into `<range-ca>/scripts` and run `range_ca.sh crl` once. The root and intermediate CA do not have to be regenerated and existing certificates stay valid. `range_cloud_deploy.sh --action=update` (range-cloud-setup) does this, after backing up the CA
+- After the update, check that the server logs `Loaded certificate database ".../intermediateCA/index.txt"`. If it logs that the database does not exist, revocation is not checked: correct `rangeCaDirectory` in `etc/configuration.json`
+- Existing server certificates keep their names; only certificates issued by `cloud_setup.sh` from now on include `127.0.0.1`
+- Client certificates signed by Range CA (including `process-csr`) are now valid for 180 days instead of 365
 
 ### Submodules
 
 - range-cloud-lib @ v1.5.0
+- range-ca @ v1.1.0
 
 ---
 

@@ -238,12 +238,12 @@ assert_touch_dir "$clientCertDir"
 
 # Setup Range-CA
 echo
-if [ -d "$rangeCaDir" ]
+if [ -f "$rangeCaDir/intermediateCA/openssl.cnf" ]
 then
     echo "Reusing existing Certificate Authority (range-ca)"
 else
     echo "Configuring new Certificate Authority (range-ca)"
-    "$rangeCaDir"/scripts/ca_setup.sh \
+    "$cloudPackageDir/range-ca/scripts/ca_setup.sh" \
         --ca-dir="$rangeCaDir" \
         --country="$keyCountry" \
         --state="$keyState" \
@@ -292,10 +292,29 @@ else
         --password=$keyPassword
     assert_success $? "Failed to create key and CSR for server '$keyCommonName'"
 
-    $rangeCaDir/scripts/ca_sign_certificate.sh \
-        --extension="server_cert" \
-        --csr="$serverCsr" \
-        --cert="$serverCert"
+    # Subject alternative names: the common name and the loopback address, so that local
+    # clients connecting to 127.0.0.1 (the cloud-tool default) pass host name verification.
+    if [[ "$keyCommonName" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
+    then
+        serverSan="IP:$keyCommonName"
+    else
+        serverSan="DNS:$keyCommonName"
+    fi
+    if [ "$keyCommonName" != "127.0.0.1" ]
+    then
+        serverSan="$serverSan,IP:127.0.0.1"
+    fi
+
+    signServerArgs=(--extension="server_cert" --csr="$serverCsr" --cert="$serverCert")
+    # CA directories created by older range-ca versions have a signing script without --san.
+    if grep -q -- '--san=' "$rangeCaDir/scripts/ca_sign_certificate.sh"
+    then
+        signServerArgs+=(--san="$serverSan")
+    else
+        echo "WARNING: Range CA in '$rangeCaDir' does not support subject alternative names, server certificate will have none" >&2
+    fi
+
+    "$rangeCaDir/scripts/ca_sign_certificate.sh" "${signServerArgs[@]}"
     assert_success $? "Failed to sign certificate for account '$keyCommonName'"
 fi
 

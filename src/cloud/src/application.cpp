@@ -16,6 +16,7 @@
 #include <rbl_utils.h>
 
 #include <rcl_cloud_session_manager.h>
+#include <rcl_tls_revocation_list.h>
 
 #include "application.h"
 #include "configuration.h"
@@ -436,6 +437,9 @@ void Application::onStarted()
 
         this->privateHttpServer = new RHttpServer(RHttpServer::Private,privateHttpServerSettings);
         this->privateHttpServer->setAccessFilter(this->accessFilterManager->getAccessFilter());
+        // Client certificates revoked in Range CA are refused as soon as they appear in its database.
+        this->privateHttpServer->setRevocationList(std::make_shared<RTlsRevocationList>(
+            QDir(configuration.getRangeCaDirectory()).filePath("intermediateCA/index.txt")));
 
         QObject::connect(this->privateHttpServer, &RHttpServer::ready, this, &Application::privateHttpServiceReady);
         QObject::connect(this->privateHttpServer, &RHttpServer::started, this, &Application::privateHttpServiceStarted);

@@ -42,18 +42,29 @@ done
 
 assert_nonempty "$csrContentBase64" 'CSR was not provided'
 
-tempCsrB64=$(mktemp cloud.csr54.XXXXXXXXXX)
-tempCsr=$(mktemp cloud.csr.XXXXXXXXXX)
-tempCert=$(mktemp cloud.csr.XXXXXXXXXX)
+tempCsrB64=$(mktemp "${TMPDIR:-/tmp}/cloud.csr64.XXXXXXXXXX")
+tempCsr=$(mktemp "${TMPDIR:-/tmp}/cloud.csr.XXXXXXXXXX")
+tempCert=$(mktemp "${TMPDIR:-/tmp}/cloud.cert.XXXXXXXXXX")
+trap 'rm -f "$tempCsrB64" "$tempCsr" "$tempCert"' EXIT
 
 pinfo "CSR (base64): \"$tempCsrB64\""
 pinfo "CSR: \"$tempCsr\""
 pinfo "Certificate: \"$tempCert\""
 
-echo "$csrContentBase64" > $tempCsrB64 && base64 -d -i "$tempCsrB64" > "$tempCsr"
+printf '%s\n' "$csrContentBase64" > "$tempCsrB64" && base64 -d -i "$tempCsrB64" > "$tempCsr"
 assert_success $? "Failed to decode CSR from base64 string"
 
-certCommonName=$(openssl req -noout -subject -in "$tempCsr" | grep -o '\<CN\s*=\s*[a-zA-Z0-9@_.\-]*' | sed -n 's/CN\s*=\s*//p')
+# Read the common name exactly as the CA and the server will see it: the CSR must contain exactly
+# one common name and it is compared whole (no truncation at unexpected characters).
+certCommonNames=$(openssl req -noout -subject -nameopt multiline,utf8,-esc_msb -in "$tempCsr" | sed -n 's/^[[:space:]]*commonName[[:space:]]*= //p')
+assert_success $? "Failed to read CSR subject"
+certCommonNameCount=$(printf '%s' "$certCommonNames" | grep -c '')
+if [ "$certCommonNameCount" -ne 1 ]
+then
+    assert_success 1 "CSR must contain exactly one common name (found $certCommonNameCount)"
+fi
+certCommonName="$certCommonNames"
+
 pinfo "Owner: \"$CLOUD_PROCESS_OWNER\""
 pinfo "User: \"$CLOUD_PROCESS_EXECUTOR\""
 pinfo "CSR CN: \"$certCommonName\""
@@ -63,18 +74,18 @@ executorUser=$(echo "$CLOUD_PROCESS_EXECUTOR" | cut -d':' -f1)
 # Only user themselves or owner of the process can process CSR
 if [ "$executorUser" == "$certCommonName" ] || authorize_user
 then
-    signCsrCommand="$CLOUD_PROCESS_RANGE_CA_DIR/scripts/ca_sign_certificate.sh --extension=client_cert --csr=$tempCsr --cert=$tempCert"
+    signCsrCommand=("$CLOUD_PROCESS_RANGE_CA_DIR/scripts/ca_sign_certificate.sh" --extension=client_cert --csr="$tempCsr" --cert="$tempCert")
     pinfo
-    pinfo "Sign CSR command: $signCsrCommand"
+    pinfo "Sign CSR command: ${signCsrCommand[*]}"
     pinfo
-    $signCsrCommand >> "$CLOUD_PROCESS_LOG_FILE" 2>&1
+    "${signCsrCommand[@]}" >> "$CLOUD_PROCESS_LOG_FILE" 2>&1
     assert_success $? "Failed to sign CSR"
 
     if [[ "$OSTYPE" == "darwin"* ]]; then
         # Mac OSX
-        base64 -i $tempCert
+        base64 -i "$tempCert"
     else
-        base64 -w 0 -i $tempCert
+        base64 -w 0 -i "$tempCert"
     fi
     assert_success $? "Failed to encode CSR to base64 string"
 else
@@ -82,6 +93,3 @@ else
     pwarning "$warningMessage"
     echo "$warningMessage"
 fi
-
-rm -vf $tempCsrB64 $tempCsr $tempCert 2>&1 >> "$CLOUD_PROCESS_LOG_FILE"
-assert_success $? "Failed to remove temporary files"
