@@ -47,7 +47,7 @@ int Mailer::perform()
                     QMutexLocker statisticsLocker(&this->statisticsMutex);
                     this->statistics.recordCounter("Sent",1);
                 }
-                RLogger::info("[%s] Email to \"%s\" with subject \"%s\" has been successfully sent.\n",
+                RLogger::info("[%s] Email to \"%s\" with subject \"%s\" has been handed over to sendmail.\n",
                               this->settings.getName().toUtf8().constData(),
                               email.toAddress.toUtf8().constData(),
                               email.subject.toUtf8().constData());
@@ -58,7 +58,7 @@ int Mailer::perform()
                     QMutexLocker statisticsLocker(&this->statisticsMutex);
                     this->statistics.recordCounter("Failed",1);
                 }
-                RLogger::warning("[%s] Sending email to \"%s\" with subject \"%s\" has timed out.\n",
+                RLogger::warning("[%s] Sending email to \"%s\" with subject \"%s\" has failed.\n",
                                  this->settings.getName().toUtf8().constData(),
                                  email.toAddress.toUtf8().constData(),
                                  email.subject.toUtf8().constData());
@@ -130,12 +130,65 @@ bool Mailer::sendMail(const Mail &mail)
     messageContent += "\n";
     messageContent += mail.body + "\n";
 
+    const QByteArray serviceNameBytes = this->settings.getName().toUtf8();
+    const char *serviceName = serviceNameBytes.constData();
+
     QProcess sendMail;
     sendMail.start(program,arguments);
+    if (!sendMail.waitForStarted(this->settings.getSendTimeout()))
+    {
+        RLogger::warning("[%s] Failed to start \"%s\": %s\n",
+                         serviceName,
+                         program.toUtf8().constData(),
+                         sendMail.errorString().toUtf8().constData());
+        R_LOG_TRACE_RETURN(false);
+    }
+
     sendMail.write(messageContent.toUtf8());
     sendMail.closeWriteChannel();
 
-    R_LOG_TRACE_RETURN(sendMail.waitForFinished(this->settings.getSendTimeout()));
+    if (!sendMail.waitForFinished(this->settings.getSendTimeout()))
+    {
+        RLogger::warning("[%s] \"%s\" did not finish within %d ms: %s\n",
+                         serviceName,
+                         program.toUtf8().constData(),
+                         this->settings.getSendTimeout(),
+                         sendMail.errorString().toUtf8().constData());
+        sendMail.kill();
+        sendMail.waitForFinished(1000);
+        R_LOG_TRACE_RETURN(false);
+    }
+
+    const QString standardError = QString::fromUtf8(sendMail.readAllStandardError()).trimmed();
+
+    if (sendMail.exitStatus() != QProcess::NormalExit)
+    {
+        RLogger::warning("[%s] \"%s\" crashed: %s\n",
+                         serviceName,
+                         program.toUtf8().constData(),
+                         standardError.toUtf8().constData());
+        R_LOG_TRACE_RETURN(false);
+    }
+
+    if (sendMail.exitCode() != 0)
+    {
+        RLogger::warning("[%s] \"%s\" exited with code %d: %s\n",
+                         serviceName,
+                         program.toUtf8().constData(),
+                         sendMail.exitCode(),
+                         standardError.toUtf8().constData());
+        R_LOG_TRACE_RETURN(false);
+    }
+
+    if (!standardError.isEmpty())
+    {
+        RLogger::info("[%s] \"%s\" reported: %s\n",
+                      serviceName,
+                      program.toUtf8().constData(),
+                      standardError.toUtf8().constData());
+    }
+
+    R_LOG_TRACE_RETURN(true);
 }
 
 void Mailer::submitMail(const QString &toAddress, const QString &subject, const QString &body)

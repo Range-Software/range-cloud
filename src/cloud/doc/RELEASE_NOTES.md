@@ -12,6 +12,7 @@
 
 - `cloud_setup.sh` treated any existing `--range-ca` directory as an existing CA (true for the default, the packaged `range-ca` directory) and then failed to sign certificates; for a new path it called `ca_setup.sh` from the directory that did not exist yet. It now checks for an actual CA and runs setup from the packaged scripts
 - Several clients requesting certificates at the same time (`process-csr`) could corrupt the CA database or get duplicate serial numbers. Range CA now locks the CA while signing
+- The mailer ignored the result of `sendmail`: a failing `sendmail` was counted as sent, and a missing one was logged as "timed out". It now checks that `sendmail` starts, finishes in time and exits with code 0, and logs its error output. A successful send is logged as "handed over to sendmail": delivery itself happens later in the system mail service (e.g. the `sendmail` or `postfix` daemon), and its failures appear only in the system mail log
 
 #### Security
 
@@ -24,6 +25,7 @@
 - After the update, check that the server logs `Loaded certificate database ".../intermediateCA/index.txt"`. If it logs that the database does not exist, revocation is not checked: correct `rangeCaDirectory` in `etc/configuration.json`
 - Existing server certificates keep their names; only certificates issued by `cloud_setup.sh` from now on include `127.0.0.1`
 - Client certificates signed by Range CA (including `process-csr`) are now valid for 180 days instead of 365
+- Emails (e.g. "Authentication token created") need a running mail service on the server. On AlmaLinux/RHEL 9 with the `sendmail` package, run `systemctl enable --now sendmail sm-client`; RHEL 10 no longer ships `sendmail`, so install and enable `postfix` there
 
 ### Submodules
 
