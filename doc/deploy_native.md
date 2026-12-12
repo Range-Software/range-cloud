@@ -127,6 +127,25 @@ cloud_tool.sh --file-audit --resource-name=<user-name> --json-content='{"action"
 
 `root` sees every event. Other users see their own events and every event of the files they own, without other users' IP addresses.
 
+### Reports
+
+Reports submitted by users and guests are stored in `<cloud-directory>/reports`, one file per report. Submit a text file as a report:
+
+```bash
+cloud_tool.sh --submit-report --resource-path=report.txt --json-content='{"comment": "Crash when opening a model"}'
+```
+
+List and download reports (by default only `root` group):
+
+```bash
+cloud_tool.sh --list-reports
+cloud_tool.sh --list-reports --json-content='{"user": "guest", "from": "2026-12-01T00:00:00Z", "limit": 50}'
+cloud_tool.sh --report-download --resource-id=<report-id>
+cloud_tool.sh --report-download --json-content='{"ids": ["<report-id-1>", "<report-id-2>"]}' --resource-path=<output-directory>
+```
+
+Downloaded reports are printed, or written one text file per report if `--resource-path` is given. `--output-file` stores the server response as Json. Reports are never removed automatically.
+
 ---
 
 ## Step 1: Extract the Package

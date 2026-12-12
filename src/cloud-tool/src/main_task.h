@@ -34,6 +34,10 @@ class MainTask : public QObject
 
     private:
 
+        //! Print reports or write them to files. List holds only report summaries.
+        void processReports(const QByteArray &data, bool isList) const;
+
+
         //! Schedule a poll for the result of a pending AI query.
         void scheduleAIQueryResultPoll(const QUuid &requestId);
 

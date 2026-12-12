@@ -1,6 +1,8 @@
 #include <locale.h>
+#include <QFile>
 #include <QTimer>
 #include <QJsonDocument>
+#include <QStringDecoder>
 
 #include <rbl_arguments_parser.h>
 #include <rbl_error.h>
@@ -52,7 +54,6 @@ static QStringList findActionFileOptions(const QString &actionKey)
         { RCloudAction::Action::GroupInfo::key,                { name } },
         { RCloudAction::Action::GroupAdd::key,                 { name } },
         { RCloudAction::Action::GroupRemove::key,              { name } },
-        { RCloudAction::Action::SubmitReport::key,             { json } },
         { RCloudAction::Action::AIQuery::key,                  { json } },
         { RCloudAction::Action::AIQueryResult::key,            { id } },
     };
@@ -506,8 +507,63 @@ void Application::onStarted()
 
         if (argumentsParser.isSet(RCloudAction::Action::SubmitReport::key))
         {
-            RReportRecord reportRecord(RReportRecord::fromJson(QJsonDocument::fromJson(argumentsParser.getValue("json-content").toString().toUtf8()).object()));
+            const QString example("{\"comment\": \"Crash when opening a model\"}");
+            const bool hasFile = argumentsParser.isSet(RCloudAction::Resource::Path::key);
+            QJsonObject json;
+            if (argumentsParser.isSet("json-content"))
+            {
+                json = Application::parseJsonContent(argumentsParser.getValue("json-content").toString(),example);
+            }
+            else if (!hasFile)
+            {
+                throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--resource-path\" or \"--json-content\" is required to submit a report.");
+            }
+            // With a file the comment is a plain text, otherwise Json holds whole report record.
+            RReportRecord reportRecord(hasFile ? Application::readReportRecord(argumentsParser.getValue(RCloudAction::Resource::Path::key).toString(),json)
+                                               : RReportRecord::fromJson(json));
             this->toolInput.addAction(RCloudToolAction::requestSubmitReport(this->httpClient, reportRecord, authUser, authToken));
+        }
+
+        if (argumentsParser.isSet(RCloudAction::Action::ListReports::key) ||
+            argumentsParser.isSet(RCloudAction::Action::ReportDownload::key))
+        {
+            QJsonObject filterJson;
+            if (argumentsParser.isSet("json-content"))
+            {
+                filterJson = Application::parseJsonContent(argumentsParser.getValue("json-content").toString(),
+                                                           "{\"from\": \"2026-12-01T00:00:00Z\", \"user\": \"alice\", \"limit\": 50}");
+            }
+
+            if (argumentsParser.isSet(RCloudAction::Action::ListReports::key))
+            {
+                this->toolInput.addAction(RCloudToolAction::requestListReports(this->httpClient, filterJson, authUser, authToken));
+            }
+
+            if (argumentsParser.isSet(RCloudAction::Action::ReportDownload::key))
+            {
+                QUuid id;
+                if (argumentsParser.isSet(RCloudAction::Resource::Id::key))
+                {
+                    id = QUuid(argumentsParser.getValue(RCloudAction::Resource::Id::key).toString());
+                    if (id.isNull())
+                    {
+                        throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--resource-id\" is not a valid report ID.");
+                    }
+                    if (!filterJson.isEmpty())
+                    {
+                        throw RError(RError::InvalidInput,R_ERROR_REF,"Options \"--resource-id\" and \"--json-content\" cannot be used together to download reports.");
+                    }
+                }
+                else if (filterJson.isEmpty())
+                {
+                    throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--resource-id\" or \"--json-content\" is required to download reports.");
+                }
+                if (argumentsParser.isSet(RCloudAction::Resource::Path::key))
+                {
+                    this->reportDirectory = argumentsParser.getValue(RCloudAction::Resource::Path::key).toString();
+                }
+                this->toolInput.addAction(RCloudToolAction::requestReportDownload(this->httpClient, id, filterJson, authUser, authToken));
+            }
         }
 
         if (argumentsParser.isSet(RCloudAction::Action::AIQuery::key))
@@ -554,6 +610,69 @@ const QString &Application::getAuthToken() const
 const QString &Application::getOutputFileName() const
 {
     return this->outputFileName;
+}
+
+const QString &Application::getReportDirectory() const
+{
+    return this->reportDirectory;
+}
+
+QJsonObject Application::parseJsonContent(const QString &jsonContent, const QString &example)
+{
+    QJsonParseError parseError;
+    QJsonDocument document(QJsonDocument::fromJson(jsonContent.toUtf8(),&parseError));
+    if (parseError.error != QJsonParseError::NoError || !document.isObject())
+    {
+        throw RError(RError::InvalidInput,R_ERROR_REF,
+                     "Option \"--json-content\" must be a Json object, for example %s.",
+                     example.toUtf8().constData());
+    }
+    return document.object();
+}
+
+RReportRecord Application::readReportRecord(const QString &fileName, const QJsonObject &json)
+{
+    for (auto iter = json.constBegin(); iter != json.constEnd(); ++iter)
+    {
+        if (iter.key() != "comment" || !iter.value().isString())
+        {
+            throw RError(RError::InvalidInput,R_ERROR_REF,"With \"--resource-path\" the \"--json-content\" may contain only \"comment\" with a plain text.");
+        }
+    }
+
+    QFile inFile(fileName);
+    if (!inFile.open(QIODevice::ReadOnly))
+    {
+        throw RError(RError::OpenFile,R_ERROR_REF,
+                     "Failed to open report file \"%s\". %s.",
+                     fileName.toUtf8().constData(),
+                     inFile.errorString().toUtf8().constData());
+    }
+    const QByteArray content = inFile.readAll();
+    if (inFile.error() != QFileDevice::NoError)
+    {
+        throw RError(RError::ReadFile,R_ERROR_REF,
+                     "Failed to read report file \"%s\". %s.",
+                     fileName.toUtf8().constData(),
+                     inFile.errorString().toUtf8().constData());
+    }
+    if (content.isEmpty())
+    {
+        throw RError(RError::InvalidInput,R_ERROR_REF,"Report file \"%s\" is empty.",fileName.toUtf8().constData());
+    }
+
+    // Reports are stored as text; binary content would be damaged silently.
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString report = decoder.decode(content);
+    if (decoder.hasError())
+    {
+        throw RError(RError::InvalidInput,R_ERROR_REF,"Report file \"%s\" is not a UTF-8 text.",fileName.toUtf8().constData());
+    }
+
+    RReportRecord reportRecord;
+    reportRecord.setReport(report);
+    reportRecord.setComment(json["comment"].toString());
+    return reportRecord;
 }
 
 void Application::disconnect()

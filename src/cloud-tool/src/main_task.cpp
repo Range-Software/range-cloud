@@ -2,6 +2,8 @@
 #include <QDate>
 #include <QFileInfo>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QTimer>
 
 #include <rbl_error.h>
@@ -12,8 +14,38 @@
 
 #include <rcl_cloud_action.h>
 #include <rcl_cloud_tool_action.h>
+#include <rcl_report_info.h>
 
 #include "main_task.h"
+
+//! Reports are written by anybody, so control characters (terminal escape
+//! sequences) are replaced before they are printed.
+static QString toPrintable(const QString &text, bool multiLine)
+{
+    QString printable(text);
+    for (QChar &c : printable)
+    {
+        if (c.category() == QChar::Other_Control && !(multiLine && (c == '\n' || c == '\t')))
+        {
+            c = ' ';
+        }
+    }
+    return printable;
+}
+
+//! Report header followed by the comment and the report text.
+static QString buildReportText(const RReportInfo &reportInfo)
+{
+    QString text;
+    text += "ID:       " + reportInfo.getId().toString(QUuid::WithoutBraces) + "\n";
+    text += "User:     " + reportInfo.getUser() + "\n";
+    text += "Address:  " + reportInfo.getAddress() + "\n";
+    text += "Received: " + reportInfo.getReceivedDateTime().toString(Qt::ISODate) + "\n";
+    text += "Created:  " + QDateTime::fromSecsSinceEpoch(reportInfo.getRecord().getCreationDateTime()).toString("yyyy-MM-dd hh:mm:ss") + " (client time)\n";
+    text += "Comment:\n" + reportInfo.getRecord().getComment() + "\n\n";
+    text += "Report:\n" + reportInfo.getRecord().getReport() + "\n";
+    return text;
+}
 
 MainTask::MainTask(Application *application)
     : QObject(application)
@@ -117,6 +149,17 @@ void MainTask::actionFinished(const QSharedPointer<RToolAction> &action)
             }
             break;
         }
+        case RCloudToolAction::SubmitReport:
+        {
+            RLogger::info("%s\n",RCloudToolAction::processSubmitReportResponse(responseMessage.getBody()).toUtf8().constData());
+            break;
+        }
+        case RCloudToolAction::ListReports:
+        case RCloudToolAction::ReportDownload:
+        {
+            this->processReports(responseMessage.getBody(),action.staticCast<RCloudToolAction>().data()->getType() == RCloudToolAction::ListReports);
+            break;
+        }
         case RCloudToolAction::FileDownload:
         {
             QString path = responseMessage.getProperties()[RCloudAction::Resource::Name::key];
@@ -187,6 +230,76 @@ void MainTask::actionFinished(const QSharedPointer<RToolAction> &action)
     }
 
     R_LOG_TRACE_OUT;
+}
+
+void MainTask::processReports(const QByteArray &data, bool isList) const
+{
+    const QString &outputFileName = this->application->getOutputFileName();
+    const QString &reportDirectory = this->application->getReportDirectory();
+
+    const QJsonObject json = QJsonDocument::fromJson(data).object();
+    const QList<RReportInfo> reports = RReportInfo::listFromJson(json);
+
+    if (!outputFileName.isEmpty())
+    {
+        if (!RFileTools::writeBinaryFile(outputFileName,data))
+        {
+            RLogger::error("Failed to write action output to file \"%s\".\n", outputFileName.toUtf8().constData());
+        }
+    }
+
+    if (isList)
+    {
+        if (outputFileName.isEmpty())
+        {
+            RLogger::info("%-36s  %-20s  %-20s  %10s  %s\n","ID","RECEIVED","USER","SIZE","COMMENT");
+            for (const RReportInfo &reportInfo : reports)
+            {
+                RLogger::info("%-36s  %-20s  %-20s  %10lld  %s\n",
+                              reportInfo.getId().toString(QUuid::WithoutBraces).toUtf8().constData(),
+                              reportInfo.getReceivedDateTime().toString(Qt::ISODate).toUtf8().constData(),
+                              toPrintable(reportInfo.getUser(),false).toUtf8().constData(),
+                              static_cast<long long>(reportInfo.getSize()),
+                              toPrintable(reportInfo.getRecord().getComment(),false).toUtf8().constData());
+            }
+        }
+    }
+    else if (!reportDirectory.isEmpty())
+    {
+        for (const RReportInfo &reportInfo : reports)
+        {
+            const QString path = QDir(reportDirectory).filePath(QString("%1Z-%2.txt").arg(reportInfo.getReceivedDateTime().toUTC().toString("yyyyMMdd-hhmmss"),
+                                                                                         reportInfo.getId().toString(QUuid::WithoutBraces)));
+            if (!RFileTools::writeBinaryFile(path,buildReportText(reportInfo).toUtf8()))
+            {
+                RLogger::error("Failed to write report file \"%s\".\n", path.toUtf8().constData());
+            }
+        }
+    }
+    else if (outputFileName.isEmpty())
+    {
+        for (const RReportInfo &reportInfo : reports)
+        {
+            RLogger::info("%s\n",QString(80,'=').toUtf8().constData());
+            RLogger::info("%s\n",toPrintable(buildReportText(reportInfo),true).toUtf8().constData());
+        }
+    }
+
+    RLogger::info("Number of reports: %lld\n",static_cast<long long>(reports.size()));
+    if (json["truncated"].toBool())
+    {
+        RLogger::warning("More reports matched the filter. Use \"from\", \"to\" or \"limit\" to get the others.\n");
+    }
+    const QJsonArray missingArray = json["missing"].toArray();
+    for (const QJsonValue &id : missingArray)
+    {
+        RLogger::warning("Report id = \"%s\" was not found.\n",id.toString().toUtf8().constData());
+    }
+    const QJsonArray unreadableArray = json["unreadable"].toArray();
+    for (const QJsonValue &id : unreadableArray)
+    {
+        RLogger::warning("Report id = \"%s\" could not be read by the server.\n",id.toString().toUtf8().constData());
+    }
 }
 
 void MainTask::actionFailed(const QSharedPointer<RToolAction> &action)

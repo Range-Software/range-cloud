@@ -52,6 +52,8 @@
   * [Remove existing group](#remove-existing-group)
 * [Reporting](#reporting)
   * [Submit report](#submit-report)
+  * [List reports](#list-reports)
+  * [Download reports](#download-reports)
 * [Artificial intelligence](#artificial-intelligence)
   * [Submit AI query](#submit-ai-query)
   * [Fetch AI query result](#fetch-ai-query-result)
@@ -1331,6 +1333,91 @@ _NOTE: `created` uses the same date-time format as file information (for example
 ```
 Report (id=<uid>) has been stored.
 ```
+
+By default the action can be executed by everybody, including guests.
+
+### List reports
+List stored reports without their content, newest first.
+```
+POST https://<host>:<port>/list-reports/
+```
+**Body (optional):**
+```
+{
+    "from": "<date-time>",
+    "to": "<date-time>",
+    "user": "<user-name>",
+    "ids": ["<uid>", ...],
+    "limit": 100
+}
+```
+* `from`, `to` – ISO 8601 limits of the time when the server received the report, for example `2026-12-01T00:00:00Z`
+* `user` – only reports submitted by this user (`guest` for reports submitted without authentication)
+* `ids` – only reports with these IDs
+* `limit` – maximum number of reports (default 100, or 1000 when `ids` is given; maximum 1000)
+
+An unknown key is refused.
+
+**Response:**
+```
+{
+    "reports": [
+        {
+            "id": "<uid>",
+            "user": "<user-name>",
+            "address": "<ip-address>:<port>",
+            "received": "<date-time>",
+            "created": "<date-time>",
+            "size": 48,
+            "commentPreview": "<beginning-of-the-comment>"
+        },
+        ...
+    ],
+    "truncated": false
+}
+```
+* `received` – time when the server received the report (ISO 8601, UTC)
+* `created` – time sent by the client, in the client's local time and the same format as in `submit-report`
+* `size` – size of the report text in bytes
+* `commentPreview` – first 120 characters of the comment, as plain text
+* `truncated` – `true` if more reports matched the filter than were returned
+* `missing` – requested `ids` which do not exist; present only if there are any
+* `unreadable` – IDs of reports whose file could not be read; present only if there are any
+
+By default `list-reports` and `report-download` can be executed only by the `root` group, because reports may contain personal data.
+
+### Download reports
+Download a single report:
+```
+POST https://<host>:<port>/report-download/?resource-id=<uid>
+```
+or all reports matching a filter:
+```
+POST https://<host>:<port>/report-download/
+```
+**Body:** the same filter as in [List reports](#list-reports), required if `resource-id` is not given.
+
+**Response:**
+```
+{
+    "reports": [
+        {
+            "id": "<uid>",
+            "user": "<user-name>",
+            "address": "<ip-address>:<port>",
+            "received": "<date-time>",
+            "record": {
+                "created": "<date-time>",
+                "report": "<report-text-base64>",
+                "comment": "<comment-text-base64>"
+            }
+        },
+        ...
+    ],
+    "truncated": false
+}
+```
+`record` has the same form as the body of `submit-report`. The response has the same form for one or more reports. At most about 64 MiB of reports is returned at once; if `truncated` is `true`, set `to` to the `received` time of the last report to get older ones.
 
 ---
 

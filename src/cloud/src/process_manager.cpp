@@ -49,13 +49,6 @@ ProcessManager::ProcessManager(const ProcessManagerSettings &settings, QObject *
         processCsrProcessInfo.setAccessRights(accessRights);
         this->processes.append(processCsrProcessInfo);
 
-        RCloudProcessInfo processReportProcessInfo;
-        processReportProcessInfo.setName("process-report");
-        processReportProcessInfo.setExecutable("<processes>/process_report.sh");
-        processReportProcessInfo.setArguments(QList<QString>{"--report-base64=<report-content-base64>"});
-        processReportProcessInfo.setAccessRights(accessRights);
-        this->processes.append(processReportProcessInfo);
-
         this->writeFile();
     }
 }

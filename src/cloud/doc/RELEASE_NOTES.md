@@ -6,12 +6,17 @@
 - `statistics` reports per-user counters (uploads, downloads, updates, removals, denied and failed requests, bytes in and out, last activity) and the 10 most downloaded files with their downloaders. The counters are rebuilt from the audit log at start-up
 - Revoked client certificates are refused. The private port reads the Range CA database (`<rangeCaDirectory>/intermediateCA/index.txt`) and answers requests made with a revoked certificate with `403 Forbidden`. The database is re-read when it changes, so `range_ca.sh revoke` takes effect immediately, without a restart or a new CRL. Previously revocation had no effect until the certificate expired
 - `cloud_setup.sh` issues the server certificate with subject alternative names: the common name and `127.0.0.1`, so local clients connecting to `127.0.0.1` (the `cloud-tool` default) pass host name verification
+- Reports can be listed and downloaded with the new actions `list-reports` and `report-download` (`cloud-tool --list-reports`, `--report-download`): a single report by ID, or several by time, user or a list of IDs. `cloud-tool` prints them or writes one file per report into `--resource-path`. Only the `root` group is allowed by default
+- `cloud-tool --submit-report --resource-path=<file>` submits a text file as a report, with an optional plain text comment in `--json-content='{"comment": "..."}'`. It is not limited by the length of the command line. The previous form with a whole report record in `--json-content` still works
+- Reports are stored as Json (`reports/<UTC time>Z-<id>.json`). Existing `.rpt` files stay in place and can be listed and downloaded too
 - Range CA 1.1.0: single `range_ca.sh` entry point, certificate listing, intermediate CA renewal, optional encrypted root key, random serial numbers and current certificate profiles. See `range-ca/doc/RELEASE_NOTES.md`
 
 ### Bug Fixes
 
 - `cloud_setup.sh` treated any existing `--range-ca` directory as an existing CA (true for the default, the packaged `range-ca` directory) and then failed to sign certificates; for a new path it called `ca_setup.sh` from the directory that did not exist yet. It now checks for an actual CA and runs setup from the packaged scripts
 - Several clients requesting certificates at the same time (`process-csr`) could corrupt the CA database or get duplicate serial numbers. Range CA now locks the CA while signing
+- `submit-report` answered "has been stored" even if writing the report failed, for example on a full disk. The failure is now returned to the client and no incomplete file is left behind
+- `cloud-tool --submit-report` with invalid Json submitted an empty report; it now fails
 - The mailer ignored the result of `sendmail`: a failing `sendmail` was counted as sent, and a missing one was logged as "timed out". It now checks that `sendmail` starts, finishes in time and exits with code 0, and logs its error output. A successful send is logged as "handed over to sendmail": delivery itself happens later in the system mail service (e.g. the `sendmail` or `postfix` daemon), and its failures appear only in the system mail log
 
 #### Security
@@ -20,6 +25,9 @@
 
 ### Upgrade Notes
 
+- The `process-report` process was removed; use the `submit-report` action instead. Existing installations keep it until its entry is removed from `etc/processes.json` (with the server stopped) and `processes/process_report.sh` is deleted. Reports it stored remain in `var/process-report`; they are not listed by `list-reports`
+- The `list-reports` and `report-download` actions are added to `actions.json` on first start, executable only by the `root` group. Reports may contain personal data such as contact e-mail addresses; consider this before allowing other groups
+- Scripts reading `reports/*.rpt` directly must be changed: new reports are `.json` files with the report text encoded in Base64
 - The `file-audit` action is added to `actions.json` on first start, executable by the `users` group. The audit log contains user names and IP addresses; set `fileAuditRecordRemoteAddress` to `"false"` if IP addresses must not be stored
 - Range CA scripts are copied into the CA directory when it is set up, and `cloud_update_software.sh` does not update them. Copy the packaged `range-ca/scripts/*.sh` (including the new `lib.sh`) into `<range-ca>/scripts` and run `range_ca.sh crl` once. The root and intermediate CA do not have to be regenerated and existing certificates stay valid. `range_cloud_deploy.sh --action=update` (range-cloud-setup) does this, after backing up the CA
 - After the update, check that the server logs `Loaded certificate database ".../intermediateCA/index.txt"`. If it logs that the database does not exist, revocation is not checked: correct `rangeCaDirectory` in `etc/configuration.json`

@@ -1,5 +1,6 @@
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QtConcurrentRun>
 
 #include <rbl_logger.h>
 #include <rbl_utils.h>
@@ -1005,7 +1006,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         try
         {
-            QUuid id = this->reportManager->submitReport(from,RReportRecord::fromJson(QJsonDocument::fromJson(action.getData()).object()));
+            QUuid id = this->reportManager->submitReport(executorInfo.getName(),from.mid(from.lastIndexOf('@') + 1),RReportRecord::fromJson(QJsonDocument::fromJson(action.getData()).object()));
             resolvedAction.setData(QString("Report (id=%1) has been stored.").arg(id.toString(QUuid::WithoutBraces)).toUtf8());
             resolvedAction.setErrorType(RError::None);
         }
@@ -1021,6 +1022,40 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         }
 
         emit this->resolved(resolvedAction);
+    }
+    else if (action.getAction() == RCloudAction::Action::ListReports::key ||
+             action.getAction() == RCloudAction::Action::ReportDownload::key)
+    {
+        // Reports are read from disk, which must not block the main thread.
+        const ReportManager *reportManager = this->reportManager;
+        QtConcurrent::run([reportManager,action]()
+        {
+            RCloudAction resolvedAction(action);
+
+            try
+            {
+                const QJsonObject jReports = (action.getAction() == RCloudAction::Action::ListReports::key)
+                                           ? reportManager->listReports(action.getData())
+                                           : reportManager->downloadReports(action.getResourceId(),action.getData());
+                resolvedAction.setData(QJsonDocument(jReports).toJson());
+                resolvedAction.setErrorType(RError::None);
+            }
+            catch (const RError &error)
+            {
+                resolvedAction.setData(error.getMessage().toUtf8());
+                resolvedAction.setErrorType(error.getType());
+            }
+            catch (...)
+            {
+                resolvedAction.setData(RError::getTypeMessage(RError::Unknown).toUtf8());
+                resolvedAction.setErrorType(RError::Unknown);
+            }
+
+            return resolvedAction;
+        }).then(this,[this](const RCloudAction &resolvedAction)
+        {
+            emit this->resolved(resolvedAction);
+        });
     }
     else
     {

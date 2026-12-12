@@ -2,11 +2,12 @@
 #define APPLICATION_H
 
 #include <QCoreApplication>
+#include <QJsonObject>
 
 #include <rbl_tool_input.h>
 
 #include <rcl_http_client.h>
-
+#include <rcl_report_record.h>
 
 class Application : public QCoreApplication
 {
@@ -25,6 +26,9 @@ class Application : public QCoreApplication
 
         //! Action output file name.
         QString outputFileName;
+
+        //! Directory into which downloaded reports are written.
+        QString reportDirectory;
 
         //! Authentication user.
         QString authUser;
@@ -54,8 +58,19 @@ class Application : public QCoreApplication
         //! Return const reference to an action output file name.
         const QString &getOutputFileName() const;
 
+        //! Return const reference to a directory for downloaded reports (empty if reports should be printed).
+        const QString &getReportDirectory() const;
+
         //! Disconnect all running clients.
         void disconnect();
+
+    private:
+
+        //! Parse value of the Json content option. Throws RError if it is not a Json object.
+        static QJsonObject parseJsonContent(const QString &jsonContent, const QString &example);
+
+        //! Build report record from a text file. Throws RError on failure.
+        static RReportRecord readReportRecord(const QString &fileName, const QJsonObject &json);
 
     signals:
 
