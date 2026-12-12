@@ -1000,7 +1000,7 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
 
         emit this->resolved(resolvedAction);
     }
-    else if (action.getAction() == RCloudAction::Action::SubmitReport::key)
+    else if (action.getAction() == RCloudAction::Action::ReportSubmit::key)
     {
         RCloudAction resolvedAction(action);
 

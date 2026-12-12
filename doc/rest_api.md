@@ -1317,7 +1317,7 @@ GET https://<host>:<port>/group-remove/?resource-name=<group-name>
 
 ### Submit report
 ```
-POST https://<host>:<port>/submit-report/
+POST https://<host>:<port>/report-submit/
 ```
 **Body:**
 ```
@@ -1335,6 +1335,8 @@ Report (id=<uid>) has been stored.
 ```
 
 By default the action can be executed by everybody, including guests.
+
+_NOTE: The former name `submit-report` is still accepted in the URL, for older clients._
 
 ### List reports
 List stored reports without their content, newest first.
@@ -1377,7 +1379,7 @@ An unknown key is refused.
 }
 ```
 * `received` – time when the server received the report (ISO 8601, UTC)
-* `created` – time sent by the client, in the client's local time and the same format as in `submit-report`
+* `created` – time sent by the client, in the client's local time and the same format as in `report-submit`
 * `size` – size of the report text in bytes
 * `commentPreview` – first 120 characters of the comment, as plain text
 * `truncated` – `true` if more reports matched the filter than were returned
@@ -1417,7 +1419,7 @@ POST https://<host>:<port>/report-download/
     "truncated": false
 }
 ```
-`record` has the same form as the body of `submit-report`. The response has the same form for one or more reports. At most about 64 MiB of reports is returned at once; if `truncated` is `true`, set `to` to the `received` time of the last report to get older ones.
+`record` has the same form as the body of `report-submit`. The response has the same form for one or more reports. At most about 64 MiB of reports is returned at once; if `truncated` is `true`, set `to` to the `received` time of the last report to get older ones.
 
 ---
 

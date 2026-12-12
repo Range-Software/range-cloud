@@ -20,6 +20,19 @@ ActionManager::ActionManager(const ActionManagerSettings &settings, QObject *par
         this->readFile();
     }
 
+    // Action "submit-report" was renamed, keep its access rights.
+    if (!this->containsAction(RCloudAction::Action::ReportSubmit::key))
+    {
+        for (RCloudActionInfo &actionInfo : this->actions)
+        {
+            if (actionInfo.getName() == RCloudAction::Action::ReportSubmit::formerKey)
+            {
+                actionInfo.setName(RCloudAction::Action::ReportSubmit::key);
+                break;
+            }
+        }
+    }
+
     QSet<QString> loadedActions;
     for (auto iter = this->actions.cbegin();iter!=this->actions.cend();++iter)
     {
@@ -77,7 +90,7 @@ ActionManager::ActionManager(const ActionManagerSettings &settings, QObject *par
             actionName == RCloudAction::Action::FileDownload::key ||
             actionName == RCloudAction::Action::UserRegister::key ||
             actionName == RCloudAction::Action::Process::key ||
-            actionName == RCloudAction::Action::SubmitReport::key)
+            actionName == RCloudAction::Action::ReportSubmit::key)
         {
             accessMode.setOtherModeMask(RAccessMode::Mode::Execute);
         }

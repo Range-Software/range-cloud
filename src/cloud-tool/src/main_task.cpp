@@ -149,9 +149,9 @@ void MainTask::actionFinished(const QSharedPointer<RToolAction> &action)
             }
             break;
         }
-        case RCloudToolAction::SubmitReport:
+        case RCloudToolAction::ReportSubmit:
         {
-            RLogger::info("%s\n",RCloudToolAction::processSubmitReportResponse(responseMessage.getBody()).toUtf8().constData());
+            RLogger::info("%s\n",RCloudToolAction::processReportSubmitResponse(responseMessage.getBody()).toUtf8().constData());
             break;
         }
         case RCloudToolAction::ListReports:

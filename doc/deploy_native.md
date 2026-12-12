@@ -132,7 +132,7 @@ cloud_tool.sh --file-audit --resource-name=<user-name> --json-content='{"action"
 Reports submitted by users and guests are stored in `<cloud-directory>/reports`, one file per report. Submit a text file as a report:
 
 ```bash
-cloud_tool.sh --submit-report --resource-path=report.txt --json-content='{"comment": "Crash when opening a model"}'
+cloud_tool.sh --report-submit --resource-path=report.txt --json-content='{"comment": "Crash when opening a model"}'
 ```
 
 List and download reports (by default only `root` group):

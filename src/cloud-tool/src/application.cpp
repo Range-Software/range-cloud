@@ -505,7 +505,7 @@ void Application::onStarted()
             this->toolInput.addAction(RCloudToolAction::requestProcessUpdateAccessMode(this->httpClient, processName, accessMode, authUser, authToken));
         }
 
-        if (argumentsParser.isSet(RCloudAction::Action::SubmitReport::key))
+        if (argumentsParser.isSet(RCloudAction::Action::ReportSubmit::key))
         {
             const QString example("{\"comment\": \"Crash when opening a model\"}");
             const bool hasFile = argumentsParser.isSet(RCloudAction::Resource::Path::key);
@@ -521,7 +521,7 @@ void Application::onStarted()
             // With a file the comment is a plain text, otherwise Json holds whole report record.
             RReportRecord reportRecord(hasFile ? Application::readReportRecord(argumentsParser.getValue(RCloudAction::Resource::Path::key).toString(),json)
                                                : RReportRecord::fromJson(json));
-            this->toolInput.addAction(RCloudToolAction::requestSubmitReport(this->httpClient, reportRecord, authUser, authToken));
+            this->toolInput.addAction(RCloudToolAction::requestReportSubmit(this->httpClient, reportRecord, authUser, authToken));
         }
 
         if (argumentsParser.isSet(RCloudAction::Action::ListReports::key) ||
