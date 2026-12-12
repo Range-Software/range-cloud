@@ -70,7 +70,8 @@ ActionManager::ActionManager(const ActionManagerSettings &settings, QObject *par
             actionName == RCloudAction::Action::ProcessUpdateAccessOwner::key ||
             actionName == RCloudAction::Action::ProcessUpdateAccessMode::key ||
             actionName == RCloudAction::Action::ListReports::key ||
-            actionName == RCloudAction::Action::ReportDownload::key)
+            actionName == RCloudAction::Action::ReportDownload::key ||
+            actionName == RCloudAction::Action::ReportRemove::key)
         {
             accessOwner.setGroup(RUserInfo::rootGroup);
         }

@@ -22,7 +22,7 @@ Simple cloud service with HTTPs based [REST API](doc/rest_api.md) interface.
     * Private port accessible only to authenticated clients
     * Client authentication is based on signed certificate
 4. Create custom plug-in processes
-5. Submit, list and download reports
+5. Submit, list, download and remove reports
 
 ## Build guide
 

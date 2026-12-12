@@ -135,16 +135,20 @@ Reports submitted by users and guests are stored in `<cloud-directory>/reports`,
 cloud_tool.sh --report-submit --resource-path=report.txt --json-content='{"comment": "Crash when opening a model"}'
 ```
 
-List and download reports (by default only `root` group):
+List, download and remove reports (by default only `root` group):
 
 ```bash
 cloud_tool.sh --list-reports
 cloud_tool.sh --list-reports --json-content='{"user": "guest", "from": "2026-12-01T00:00:00Z", "limit": 50}'
 cloud_tool.sh --report-download --resource-id=<report-id>
 cloud_tool.sh --report-download --json-content='{"ids": ["<report-id-1>", "<report-id-2>"]}' --resource-path=<output-directory>
+cloud_tool.sh --report-remove --resource-id=<report-id>
+cloud_tool.sh --report-remove --json-content='{"to": "2026-06-30T23:59:59Z", "limit": 1000}'
 ```
 
 Downloaded reports are printed, or written one text file per report if `--resource-path` is given. `--output-file` stores the server response as Json. Reports are never removed automatically.
+
+`--report-remove` deletes reports permanently and does not ask for confirmation. It takes the same filter as `--list-reports`, so run `--list-reports` with it first to see which reports will be removed. The server log records who removed which report.
 
 ---
 

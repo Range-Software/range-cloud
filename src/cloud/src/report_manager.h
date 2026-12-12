@@ -55,6 +55,9 @@ class ReportManager : public QObject
             QSet<QUuid> ids;
             //! Maximum number of reports.
             qsizetype limit = 0;
+
+            //! Check ID and time. User is known only after the report file is read.
+            bool matchesFile(const ReportFile &reportFile) const;
         };
 
         ReportManagerSettings settings;
@@ -76,6 +79,10 @@ class ReportManager : public QObject
 
         //! Return single report or, if ID is null, all reports matching the filter (thread-safe).
         QJsonObject downloadReports(const QUuid &id, const QByteArray &filterData) const;
+
+        //! Remove single report or, if ID is null, all reports matching the filter (thread-safe).
+        //! A filter which would match all reports is refused.
+        QJsonObject removeReports(const QString &executor, const QUuid &id, const QByteArray &filterData) const;
 
         //! Get statistics output in Json form.
         QJsonObject getStatisticsJson() const;

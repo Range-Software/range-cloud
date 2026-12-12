@@ -37,6 +37,12 @@ class MainTask : public QObject
         //! Print reports or write them to files. List holds only report summaries.
         void processReports(const QByteArray &data, bool isList) const;
 
+        //! Print result of report removal or write it to file.
+        void processRemovedReports(const QByteArray &data) const;
+
+        //! Print IDs of reports which were not found or could not be read by the server.
+        static void printSkippedReports(const QJsonObject &json);
+
 
         //! Schedule a poll for the result of a pending AI query.
         void scheduleAIQueryResultPoll(const QUuid &requestId);

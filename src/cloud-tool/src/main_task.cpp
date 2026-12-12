@@ -160,6 +160,11 @@ void MainTask::actionFinished(const QSharedPointer<RToolAction> &action)
             this->processReports(responseMessage.getBody(),action.staticCast<RCloudToolAction>().data()->getType() == RCloudToolAction::ListReports);
             break;
         }
+        case RCloudToolAction::ReportRemove:
+        {
+            this->processRemovedReports(responseMessage.getBody());
+            break;
+        }
         case RCloudToolAction::FileDownload:
         {
             QString path = responseMessage.getProperties()[RCloudAction::Resource::Name::key];
@@ -290,6 +295,45 @@ void MainTask::processReports(const QByteArray &data, bool isList) const
     {
         RLogger::warning("More reports matched the filter. Use \"from\", \"to\" or \"limit\" to get the others.\n");
     }
+    MainTask::printSkippedReports(json);
+}
+
+void MainTask::processRemovedReports(const QByteArray &data) const
+{
+    const QString &outputFileName = this->application->getOutputFileName();
+    const QJsonObject json = QJsonDocument::fromJson(data).object();
+    const QJsonArray removedArray = json["removed"].toArray();
+
+    if (!outputFileName.isEmpty())
+    {
+        if (!RFileTools::writeBinaryFile(outputFileName,data))
+        {
+            RLogger::error("Failed to write action output to file \"%s\".\n", outputFileName.toUtf8().constData());
+        }
+    }
+    else
+    {
+        for (const QJsonValue &id : removedArray)
+        {
+            RLogger::info("Report id = \"%s\" was removed.\n",id.toString().toUtf8().constData());
+        }
+    }
+
+    RLogger::info("Number of removed reports: %lld\n",static_cast<long long>(removedArray.size()));
+    if (json["truncated"].toBool())
+    {
+        RLogger::warning("More reports match the filter. Repeat the request or increase \"limit\" to remove them.\n");
+    }
+    MainTask::printSkippedReports(json);
+    const QJsonArray failedArray = json["failed"].toArray();
+    for (const QJsonValue &id : failedArray)
+    {
+        RLogger::error("Report id = \"%s\" could not be removed by the server.\n",id.toString().toUtf8().constData());
+    }
+}
+
+void MainTask::printSkippedReports(const QJsonObject &json)
+{
     const QJsonArray missingArray = json["missing"].toArray();
     for (const QJsonValue &id : missingArray)
     {

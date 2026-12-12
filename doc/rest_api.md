@@ -54,6 +54,7 @@
   * [Submit report](#submit-report)
   * [List reports](#list-reports)
   * [Download reports](#download-reports)
+  * [Remove reports](#remove-reports)
 * [Artificial intelligence](#artificial-intelligence)
   * [Submit AI query](#submit-ai-query)
   * [Fetch AI query result](#fetch-ai-query-result)
@@ -1386,7 +1387,7 @@ An unknown key is refused.
 * `missing` – requested `ids` which do not exist; present only if there are any
 * `unreadable` – IDs of reports whose file could not be read; present only if there are any
 
-By default `list-reports` and `report-download` can be executed only by the `root` group, because reports may contain personal data.
+By default `list-reports`, `report-download` and `report-remove` can be executed only by the `root` group, because reports may contain personal data.
 
 ### Download reports
 Download a single report:
@@ -1420,6 +1421,34 @@ POST https://<host>:<port>/report-download/
 }
 ```
 `record` has the same form as the body of `report-submit`. The response has the same form for one or more reports. At most about 64 MiB of reports is returned at once; if `truncated` is `true`, set `to` to the `received` time of the last report to get older ones.
+
+### Remove reports
+Permanently remove a single report:
+```
+POST https://<host>:<port>/report-remove/?resource-id=<uid>
+```
+or all reports matching a filter:
+```
+POST https://<host>:<port>/report-remove/
+```
+**Body:** the same filter as in [List reports](#list-reports), required if `resource-id` is not given. It must contain at least one of `from`, `to`, `user` or `ids`; `limit` alone is refused, and so are `resource-id` and a filter together.
+
+**Response:**
+```
+{
+    "removed": ["<uid>", ...],
+    "truncated": false
+}
+```
+* `removed` – IDs of the removed reports
+* `truncated` – `true` if more reports matched the filter than `limit` allowed to remove; repeat the request to remove them
+* `missing` – requested `ids` which do not exist; present only if there are any
+* `unreadable` – IDs of reports which were kept because their file could not be read to check `user`; present only if there are any
+* `failed` – IDs of reports which matched, but could not be removed; present only if there are any
+
+Newest reports are removed first. An unknown `resource-id` is answered with `404 Not Found`. If no matching report could be removed, the request fails.
+
+Reports with a damaged file can be removed by ID or time.
 
 ---
 

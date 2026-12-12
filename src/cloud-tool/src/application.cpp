@@ -525,8 +525,17 @@ void Application::onStarted()
         }
 
         if (argumentsParser.isSet(RCloudAction::Action::ListReports::key) ||
-            argumentsParser.isSet(RCloudAction::Action::ReportDownload::key))
+            argumentsParser.isSet(RCloudAction::Action::ReportDownload::key) ||
+            argumentsParser.isSet(RCloudAction::Action::ReportRemove::key))
         {
+            const bool isDownload = argumentsParser.isSet(RCloudAction::Action::ReportDownload::key);
+            const bool isRemove = argumentsParser.isSet(RCloudAction::Action::ReportRemove::key);
+            if (isRemove && (isDownload || argumentsParser.isSet(RCloudAction::Action::ListReports::key)))
+            {
+                // Reports would be removed even if the download failed.
+                throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--report-remove\" cannot be used together with \"--list-reports\" or \"--report-download\".");
+            }
+
             QJsonObject filterJson;
             if (argumentsParser.isSet("json-content"))
             {
@@ -539,7 +548,7 @@ void Application::onStarted()
                 this->toolInput.addAction(RCloudToolAction::requestListReports(this->httpClient, filterJson, authUser, authToken));
             }
 
-            if (argumentsParser.isSet(RCloudAction::Action::ReportDownload::key))
+            if (isDownload || isRemove)
             {
                 QUuid id;
                 if (argumentsParser.isSet(RCloudAction::Resource::Id::key))
@@ -551,18 +560,25 @@ void Application::onStarted()
                     }
                     if (!filterJson.isEmpty())
                     {
-                        throw RError(RError::InvalidInput,R_ERROR_REF,"Options \"--resource-id\" and \"--json-content\" cannot be used together to download reports.");
+                        throw RError(RError::InvalidInput,R_ERROR_REF,"Options \"--resource-id\" and \"--json-content\" cannot be used together to download or remove reports.");
                     }
                 }
                 else if (filterJson.isEmpty())
                 {
-                    throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--resource-id\" or \"--json-content\" is required to download reports.");
+                    throw RError(RError::InvalidInput,R_ERROR_REF,"Option \"--resource-id\" or \"--json-content\" is required to download or remove reports.");
                 }
-                if (argumentsParser.isSet(RCloudAction::Resource::Path::key))
+                if (isRemove)
                 {
-                    this->reportDirectory = argumentsParser.getValue(RCloudAction::Resource::Path::key).toString();
+                    this->toolInput.addAction(RCloudToolAction::requestReportRemove(this->httpClient, id, filterJson, authUser, authToken));
                 }
-                this->toolInput.addAction(RCloudToolAction::requestReportDownload(this->httpClient, id, filterJson, authUser, authToken));
+                else
+                {
+                    if (argumentsParser.isSet(RCloudAction::Resource::Path::key))
+                    {
+                        this->reportDirectory = argumentsParser.getValue(RCloudAction::Resource::Path::key).toString();
+                    }
+                    this->toolInput.addAction(RCloudToolAction::requestReportDownload(this->httpClient, id, filterJson, authUser, authToken));
+                }
             }
         }
 

@@ -20,6 +20,13 @@ const qsizetype ReportManager::defaultQueryLimit = 100;
 const qsizetype ReportManager::maxQueryLimit = 1000;
 const qint64 ReportManager::maxDownloadSize = 64 * 1024 * 1024;
 
+bool ReportManager::Filter::matchesFile(const ReportFile &reportFile) const
+{
+    return (this->ids.isEmpty() || this->ids.contains(reportFile.id)) &&
+           (!this->from.isValid() || reportFile.receivedDateTime >= this->from) &&
+           (!this->to.isValid() || reportFile.receivedDateTime <= this->to);
+}
+
 ReportManager::ReportManager(const ReportManagerSettings &settings, QObject *parent)
     : QObject{parent}
     , settings{settings}
@@ -127,6 +134,127 @@ QJsonObject ReportManager::downloadReports(const QUuid &id, const QByteArray &fi
     throw RError(RError::Type::NotFound,R_ERROR_REF,"Report id = \"%s\" was not found.",id.toString(QUuid::WithoutBraces).toUtf8().constData());
 }
 
+QJsonObject ReportManager::removeReports(const QString &executor, const QUuid &id, const QByteArray &filterData) const
+{
+    const bool hasFilter = !filterData.trimmed().isEmpty();
+    if (id.isNull() != hasFilter)
+    {
+        throw RError(RError::Type::InvalidInput,R_ERROR_REF,"Either valid report ID or filter must be provided.");
+    }
+
+    Filter filter;
+    if (hasFilter)
+    {
+        filter = ReportManager::parseFilter(filterData);
+        if (filter.ids.isEmpty() && filter.user.isEmpty() && !filter.from.isValid() && !filter.to.isValid())
+        {
+            throw RError(RError::Type::InvalidInput,R_ERROR_REF,
+                         "Report filter must contain at least one of \"from\", \"to\", \"user\" or \"ids\" to remove reports.");
+        }
+    }
+    else
+    {
+        filter.ids.insert(id);
+        filter.limit = 1;
+    }
+
+    QJsonArray removedArray;
+    QJsonArray unreadableArray;
+    QJsonArray failedArray;
+    QSet<QUuid> missingIds(filter.ids);
+    QString failureMessage;
+    qsizetype nMatched = 0;
+    bool truncated = false;
+
+    const QList<ReportFile> reportFiles = this->findReportFiles();
+    for (const ReportFile &reportFile : reportFiles)
+    {
+        missingIds.remove(reportFile.id);
+        if (truncated || !filter.matchesFile(reportFile))
+        {
+            continue;
+        }
+
+        const QString reportId = reportFile.id.toString(QUuid::WithoutBraces);
+
+        // The file is read only if its content decides, so damaged reports can be removed too.
+        if (!filter.user.isEmpty())
+        {
+            try
+            {
+                if (ReportManager::readReportFile(reportFile).getUser() != filter.user)
+                {
+                    continue;
+                }
+            }
+            catch (const RError &error)
+            {
+                RLogger::warning("[%s] %s\n",
+                                 this->settings.getName().toUtf8().constData(),
+                                 error.getMessage().toUtf8().constData());
+                unreadableArray.append(reportId);
+                continue;
+            }
+        }
+
+        if (nMatched >= filter.limit)
+        {
+            truncated = true;
+            continue;
+        }
+        nMatched++;
+
+        QFile file(reportFile.path);
+        if (file.remove())
+        {
+            RLogger::info("[%s] User \"%s\" removed report file \"%s\".\n",
+                          this->settings.getName().toUtf8().constData(),
+                          executor.toUtf8().constData(),
+                          reportFile.path.toUtf8().constData());
+            removedArray.append(reportId);
+        }
+        else
+        {
+            failureMessage = QString("Failed to remove report id = \"%1\". %2.").arg(reportId,file.errorString());
+            RLogger::error("[%s] %s\n",
+                           this->settings.getName().toUtf8().constData(),
+                           failureMessage.toUtf8().constData());
+            failedArray.append(reportId);
+        }
+    }
+
+    if (!id.isNull() && !missingIds.isEmpty())
+    {
+        throw RError(RError::Type::NotFound,R_ERROR_REF,"Report id = \"%s\" was not found.",id.toString(QUuid::WithoutBraces).toUtf8().constData());
+    }
+    if (removedArray.isEmpty() && !failedArray.isEmpty())
+    {
+        throw RError(RError::Type::WriteFile,R_ERROR_REF,"%s",failureMessage.toUtf8().constData());
+    }
+
+    QJsonObject json;
+    json["removed"] = removedArray;
+    json["truncated"] = truncated;
+    if (!missingIds.isEmpty())
+    {
+        QJsonArray missingArray;
+        for (const QUuid &missingId : std::as_const(missingIds))
+        {
+            missingArray.append(missingId.toString(QUuid::WithoutBraces));
+        }
+        json["missing"] = missingArray;
+    }
+    if (!unreadableArray.isEmpty())
+    {
+        json["unreadable"] = unreadableArray;
+    }
+    if (!failedArray.isEmpty())
+    {
+        json["failed"] = failedArray;
+    }
+    return json;
+}
+
 QJsonObject ReportManager::getStatisticsJson() const
 {
     R_LOG_TRACE_IN;
@@ -157,9 +285,7 @@ QJsonObject ReportManager::queryReports(const Filter &filter, bool includeConten
             }
             continue;
         }
-        if ((!filter.ids.isEmpty() && !filter.ids.contains(reportFile.id)) ||
-            (filter.from.isValid() && reportFile.receivedDateTime < filter.from) ||
-            (filter.to.isValid() && reportFile.receivedDateTime > filter.to))
+        if (!filter.matchesFile(reportFile))
         {
             continue;
         }

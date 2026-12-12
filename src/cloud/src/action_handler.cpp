@@ -1024,19 +1024,31 @@ void ActionHandler::resolveAction(const RCloudAction &action, const QString &fro
         emit this->resolved(resolvedAction);
     }
     else if (action.getAction() == RCloudAction::Action::ListReports::key ||
-             action.getAction() == RCloudAction::Action::ReportDownload::key)
+             action.getAction() == RCloudAction::Action::ReportDownload::key ||
+             action.getAction() == RCloudAction::Action::ReportRemove::key)
     {
         // Reports are read from disk, which must not block the main thread.
         const ReportManager *reportManager = this->reportManager;
-        QtConcurrent::run([reportManager,action]()
+        const QString executorName = executorInfo.getName();
+        QtConcurrent::run([reportManager,action,executorName]()
         {
             RCloudAction resolvedAction(action);
 
             try
             {
-                const QJsonObject jReports = (action.getAction() == RCloudAction::Action::ListReports::key)
-                                           ? reportManager->listReports(action.getData())
-                                           : reportManager->downloadReports(action.getResourceId(),action.getData());
+                QJsonObject jReports;
+                if (action.getAction() == RCloudAction::Action::ListReports::key)
+                {
+                    jReports = reportManager->listReports(action.getData());
+                }
+                else if (action.getAction() == RCloudAction::Action::ReportDownload::key)
+                {
+                    jReports = reportManager->downloadReports(action.getResourceId(),action.getData());
+                }
+                else
+                {
+                    jReports = reportManager->removeReports(executorName,action.getResourceId(),action.getData());
+                }
                 resolvedAction.setData(QJsonDocument(jReports).toJson());
                 resolvedAction.setErrorType(RError::None);
             }
